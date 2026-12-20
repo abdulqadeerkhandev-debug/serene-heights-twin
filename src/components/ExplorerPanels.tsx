@@ -95,7 +95,7 @@ export function LeftPanel() {
         <span>
           <Layers size={14} /> Levels
         </span>
-        <small>{FLOORS.length + 1} nodes</small>
+        <small>{FLOORS.length} levels</small>
       </div>
 
       <div className="levels-scroll" role="list">
