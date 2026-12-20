@@ -260,8 +260,8 @@ function EmptyRightPanel() {
       <p className="eyebrow eyebrow--gold">Start exploring</p>
       <h2>Hover to identify. Click to inspect.</h2>
       <p className="detail-lead">
-        The building is modelled as an interactive stack. Hover any level to see its apartments or offices, then
-        click to zoom in, isolate it and check availability.
+        The building is modelled as an interactive stack. Hover any level to see its shops, parking decks or
+        residences, then click to zoom in, isolate it and check availability.
       </p>
       <button type="button" className="btn btn--gold btn--wide empty-enquire" onClick={() => openLead()}>
         <MessageSquareText size={15} />
@@ -283,9 +283,9 @@ function EmptyRightPanel() {
       <div className="notice-card">
         <Info size={15} />
         <p>
-          <strong>Official + demo data.</strong> Configuration, amenities and pricing guidance come from the official
-          June 2026 catalogue, the Serene Heights website and the partner payment guide. Unit-by-unit statuses are
-          demo data until the developer shares the inventory sheet and sanctioned plans.
+          <strong>Official + demo data.</strong> Unit codes, areas, dimensions and the 24-level stack come from the
+          supplied sanctioned drawings; amenities from the official June 2026 catalogue. Prices are indicative
+          benchmarks and unit statuses are demo data until the developer shares a price and inventory sheet.
         </p>
       </div>
     </div>

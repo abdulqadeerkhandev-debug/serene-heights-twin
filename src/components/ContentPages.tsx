@@ -327,11 +327,11 @@ function InvestmentPage({ onExplore }: { onExplore: () => void }) {
           </p>
           <h1>Own a piece of Gulberg’s main artery.</h1>
           <p>
-            An address with exceptional visibility, seamless connectivity and sustained demand — positioned for
-            corporate offices, professional firms and commercial occupiers.
+            An address with exceptional visibility, seamless connectivity and sustained demand — boulevard shops
+            and showrooms below, private residences above, on Gulberg’s busiest artery.
           </p>
           <div className="hero-tags">
-            <span>Entry from PKR 2 million</span>
+            <span>Indicative entry ~PKR 2.88 crore</span>
             <span>48-month delivery per catalogue</span>
             <span>25% down · 48 monthly instalments</span>
           </div>
@@ -340,8 +340,8 @@ function InvestmentPage({ onExplore }: { onExplore: () => void }) {
 
       <section className="investment-highlights">
         <div>
-          <strong>PKR 2m</strong>
-          <span>Smart-investment entry point</span>
+          <strong>PKR 2.88cr</strong>
+          <span>Indicative entry (464 sq ft shop)*</span>
         </div>
         <div>
           <strong>48 mo</strong>
@@ -433,6 +433,15 @@ function InvestmentPage({ onExplore }: { onExplore: () => void }) {
             Investment points are reproduced from the developer’s public website. Projected returns, rental demand
             and delivery timelines are statements of the developer, not guarantees. Independent legal, financial and
             technical due diligence is recommended before purchase.
+          </p>
+        </div>
+        <div className="notice-card notice-card--wide">
+          <Info size={16} />
+          <p>
+            *Prices shown anywhere in this gallery are indicative benchmarks (PKR 62,000/sq ft for shops,
+            PKR 48,000–52,000/sq ft for residences) applied to the areas printed on the sanctioned drawings. The
+            developer has not issued a price list for the drawn units; treat every figure as a conversation starter
+            and confirm the final price, taxes and payment plan with sales.
           </p>
         </div>
       </section>
