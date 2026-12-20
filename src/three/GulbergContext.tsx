@@ -227,39 +227,27 @@ export function GulbergContext() {
   const massing = useMemo(() => buildMassing(MAP_BUILDINGS), [])
   const roads = useMemo(() => buildRoads(), [])
 
+  // Tall towers first so the labels that matter win any overlap: the nearest
+  // landmarks are drawn last and therefore sit on top.
   const labels = useMemo(
     () =>
-      MAP_LANDMARKS.filter((landmark) => Math.hypot(landmark.x, landmark.z) < 1500).map((landmark) => ({
+      MAP_LANDMARKS.map((landmark) => ({
         ...landmark,
-        // Keep the label above the parapet and clear of the tower silhouette.
-        y: landmark.h + 9,
-      })),
+        distance: Math.hypot(landmark.x, landmark.z),
+      }))
+        .sort((a, b) => b.distance - a.distance)
+        .map((landmark) => ({
+          ...landmark,
+          // Keep the label above the parapet and clear of the tower silhouette.
+          y: landmark.h + 9,
+        })),
     [],
   )
 
-  // Only the roads a buyer would name when describing the address: the
-  // boulevard itself, the Liberty and Kalma Chowk ends of it, and the cross
-  // streets that link them. Unnamed service lanes and route numbers would
-  // just clutter the frame.
-  const roadLabels = useMemo(() => {
-    const WANTED = [
-      'Main Boulevard Gulberg',
-      'Liberty Roundabout',
-      'Kalma Chowk',
-      'Kalma Chowk Flyover',
-      'Gaddafi Stadium Roundabout',
-      'MM Alam Road',
-      'Hussain Chowk',
-      'Shahrah-e-Hazrat Imam Hussain',
-      'Hali Road',
-      'فیروزپور روڈ',
-    ]
-    const byName = new Map(MAP_ROAD_LABELS.map((label) => [label.n, label]))
-    return WANTED.map((name) => byName.get(name)).filter(
-      (label): label is (typeof MAP_ROAD_LABELS)[number] =>
-        Boolean(label) && Math.hypot(label!.x, label!.z) < 1400,
-    )
-  }, [])
+  // `gulbergMap.ts` already carries only the roads a buyer would name (the
+  // boulevard, the Liberty and Kalma Chowk ends, and the cross streets that
+  // link them), so everything listed is drawn.
+  const roadLabels = MAP_ROAD_LABELS
 
   return (
     <group>

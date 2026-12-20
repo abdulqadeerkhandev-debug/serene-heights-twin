@@ -11,8 +11,8 @@ The 3D scene does not invent its neighbours. Around the Serene Heights plot, the
 | Buildings | 380 footprints | Extruded from OSM `building` outlines (simplified); heights from OSM tags where present, single-storey otherwise |
 | Named landmarks | 11 | Pace Mall, Askari Corporate Tower, Hafeez Centre, Century Tower, Al Hafeez Heights, Hassan Tower, Ahad Tower, I.T. Tower, Liberty Plaza, Mall of Gulberg, Main Pavillion |
 | Roads | 665 polylines | Class 1–4; Main Boulevard, MM Alam Road, Kalma Chowk link, etc. |
-| Roundabouts | 2 | Liberty Roundabout, Gaddafi Stadium Roundabout |
-| Labels | landmarks + road names | Rendered at the landmark roof / along the road within the inner ring |
+| Roundabouts | 3 rings | Liberty Roundabout, Gaddafi Stadium Roundabout and Kalma Chowk |
+| Labels | 11 landmarks + 10 roads | Landmark labels sit at the roof and give the use and distance (*“office tower · 630 m from the site”*); road labels name the boulevard, the Liberty and Kalma Chowk ends and the linking cross streets |
 
 Files:
 
@@ -29,7 +29,7 @@ Files:
 | Road centre-line | `ROAD_Z = 29` |
 | Keep-out | OSM massing is suppressed within ~150 m of the hand-built site (the tower, forecourt and boulevard walks are modelled separately) |
 
-Buildings land at `(x, z, height)` metres in scene space relative to the plot; the distance from the plot is visible in the landmark labels (e.g. “Askari Corporate Tower — 20 storeys west along the boulevard”).
+Buildings land at `(x, z, height)` metres in scene space relative to the plot. Each landmark label reads as *use · distance*, e.g. `Askari Corporate Tower · office tower · 630 m from the site`, so a buyer can place a named tower without knowing the map.
 
 ## Re-baking the data
 

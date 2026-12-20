@@ -42,19 +42,26 @@ const LANDMARK_HEIGHTS = {
   'Mall of Gulberg': 32,
   'Main Pavillion': 22,
 }
-// Orientation captions shown under the landmark's label in the 3D view.
-const LANDMARK_NOTES = {
-  'Pace Mall': 'Pace Shopping Mall — up the boulevard to the north-east',
-  'Askari Corporate Tower': 'Askari Corporate Tower — 20 storeys west along the boulevard',
-  'Hafeez Centre': 'Hafeez Centre — the electronics market landmark to the south-west',
-  'Century Tower': 'Century Tower — east towards Liberty',
-  'Al Hafeez Heights': 'Al Hafeez Heights — mixed-use tower',
-  'Hassan Tower': 'Hassan Tower — boulevard frontage',
-  'Ahad Tower': 'Ahad Tower — near Hussain Chowk',
-  'I.T. Tower': 'I.T. Tower — Gulberg business cluster',
-  'Liberty Plaza': 'Liberty Plaza — Liberty Market',
-  'Mall of Gulberg': 'Mall of Gulberg',
-  'Main Pavillion': 'Main Pavillion — south of the site',
+// What each named tower is, for the caption under its label in the 3D view.
+const LANDMARK_KINDS = {
+  'Pace Mall': 'shopping mall',
+  'Askari Corporate Tower': 'office tower',
+  'Hafeez Centre': 'electronics market',
+  'Century Tower': 'office tower',
+  'Al Hafeez Heights': 'mixed-use tower',
+  'Hassan Tower': 'office tower',
+  'Ahad Tower': 'office tower',
+  'I.T. Tower': 'office tower',
+  'Liberty Plaza': 'Liberty Market',
+  'Mall of Gulberg': 'shopping mall',
+  'Main Pavillion': 'mixed-use building',
+}
+
+/** Caption shown under a landmark's label: what it is and how far it is. */
+function landmarkNote(name, x, z) {
+  const d = Math.hypot(x, z)
+  const dist = d >= 950 ? `${(d / 1000).toFixed(1)} km` : `${Math.round(d / 10) * 10} m`
+  return `${LANDMARK_KINDS[name] ?? 'landmark'} · ${dist} from the site`
 }
 
 const M_PER_DEG_LAT = 110574
@@ -234,9 +241,25 @@ async function main() {
 
   const landmarks = Object.entries(LANDMARK_HEIGHTS).map(([name, height]) => {
     const hit = labels.find((label) => label.n === name)
-    return { n: name, h: height, x: hit?.x ?? 0, z: hit?.z ?? 0, note: LANDMARK_NOTES[name] ?? '' }
+    const x = hit?.x ?? 0
+    const z = hit?.z ?? 0
+    return { n: name, h: height, x, z, note: landmarkNote(name, x, z) }
   })
-  const roadLabels = labels.filter((label) => !LANDMARK_HEIGHTS[label.n])
+  // Only the roads a buyer would name. OSM also has dozens of unnamed service
+  // lanes and route numbers; those would bury the frame.
+  const ROAD_LABEL_NAMES = [
+    'Main Boulevard Gulberg',
+    'Liberty Roundabout',
+    'Kalma Chowk',
+    'Kalma Chowk Flyover',
+    'Gaddafi Stadium Roundabout',
+    'MM Alam Road',
+    'Hussain Chowk',
+    'Shahrah-e-Hazrat Imam Hussain',
+    'Hali Road',
+    'فیروزپور روڈ',
+  ]
+  const roadLabels = ROAD_LABEL_NAMES.map((name) => labels.find((label) => label.n === name)).filter(Boolean)
 
   const lines = [
     '/**',
