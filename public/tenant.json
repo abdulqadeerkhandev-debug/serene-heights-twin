@@ -1,0 +1,56 @@
+{
+  "id": "serene-heights",
+  "brandName": "Serene Heights",
+  "productName": "3D Sales Gallery",
+  "location": "Gulberg · Lahore",
+  "pageTitle": "Serene Heights Lahore · 3D Sales Gallery",
+  "accent": "#e3bd79",
+  "logo": "/assets/brand/logo-white.png",
+  "features": {
+    "crm": true,
+    "inventory": true,
+    "cameras": true,
+    "nexora": true,
+    "leads": true
+  },
+  "crm": {
+    "defaultConnector": "zameen",
+    "label": "Demo connector"
+  },
+  "nexora": {
+    "url": "",
+    "enabled": true
+  },
+  "cameras": [
+    {
+      "id": "cam-boulevard",
+      "name": "Boulevard & entrance",
+      "floorId": "l01",
+      "kind": "demo",
+      "note": "Facing Main Boulevard and the porte-cochère."
+    },
+    {
+      "id": "cam-podium",
+      "name": "Level 01 shops",
+      "floorId": "l01",
+      "kind": "demo",
+      "note": "Shop frontage and driveway access."
+    },
+    {
+      "id": "cam-tower",
+      "name": "Tower & crane — north",
+      "floorId": "l21",
+      "kind": "demo",
+      "note": "Upper floors, envelope and rooftop works."
+    },
+    {
+      "id": "cam-roof",
+      "name": "Roof & helipad",
+      "floorId": "l24",
+      "kind": "demo",
+      "note": "Helipad, generators and tank deck."
+    }
+  ],
+  "demoMode": true,
+  "dataOwnershipNote": "Demo data only — stored in this browser; no live CRM or camera stream is connected yet."
+}

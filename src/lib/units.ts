@@ -57,18 +57,20 @@ export function floorUnitSummary(
 /** One-line description for levels that do not carry saleable unit inventory yet. */
 export function floorFacilityNote(floor: Floor): string {
   if (floor.zone === 'roof') {
-    return 'Roof garden, fitness & dining pavilion and helipad. No saleable units.'
+    return 'Helipad, generators, water tanks and roof plant. No saleable units.'
   }
   if (floor.zone === 'parking') {
-    return 'Shared parking deck with drive-through ramp. Allocation on request.'
+    return 'Parking deck with ramp loop and three lifts. Allocation on request.'
   }
-  if (floor.zone === 'coworking') {
-    return 'Co-working memberships and private suites. Inventory on request.'
+  if (floor.zone === 'residence') {
+    return floor.unitIds.length > 0
+      ? 'Residence floor from the sanctioned plan — status and price on request.'
+      : 'Residence floor. Inventory sheet pending from the developer.'
   }
-  if (floor.zone === 'commercial') {
-    return floor.id === 'lg'
-      ? 'Completed commercial level. Fit-out and inventory sheet pending.'
-      : 'Commercial floor. Inventory sheet pending from the developer.'
+  if (floor.zone === 'shop') {
+    return floor.status === 'completed'
+      ? 'Completed shop level — the only level handed over so far.'
+      : 'Shop and showroom level from the sanctioned plan.'
   }
   return 'Inventory pending from the developer.'
 }

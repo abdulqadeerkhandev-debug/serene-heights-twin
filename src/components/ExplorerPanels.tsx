@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react'
 import {
   ArrowUpRight,
-  BedDouble,
-  Briefcase,
+  Box,
   Building2,
   Camera,
   Car,
@@ -10,6 +9,7 @@ import {
   ChevronRight,
   Eye,
   EyeOff,
+  Home,
   Info,
   Layers,
   Lock,
@@ -17,8 +17,9 @@ import {
   MessageSquareText,
   Phone,
   RotateCcw,
+  Ruler,
   TreePine,
-  Users,
+  Store,
   X,
 } from 'lucide-react'
 import {
@@ -37,16 +38,16 @@ import {
   formatPkr,
   useProjectStore,
 } from '../store/useProjectStore'
+import { roleCan } from '../data/roles'
 import { floorUnitSummary, summarizeFloor } from '../lib/units'
-import { FloorPlate } from './FloorPlate'
+import { PlanViewer } from './PlanViewer'
 
-const ZONE_ORDER: ZoneId[] = ['hotel', 'coworking', 'office', 'parking', 'commercial', 'roof']
+const ZONE_ORDER: ZoneId[] = ['roof', 'residence', 'parking', 'shop']
 
 function ZoneIcon({ zone, size = 15 }: { zone: ZoneId; size?: number }) {
-  if (zone === 'hotel') return <BedDouble size={size} />
-  if (zone === 'office') return <Briefcase size={size} />
+  if (zone === 'shop') return <Store size={size} />
   if (zone === 'parking') return <Car size={size} />
-  if (zone === 'coworking') return <Users size={size} />
+  if (zone === 'residence') return <Home size={size} />
   if (zone === 'roof') return <TreePine size={size} />
   return <Building2 size={size} />
 }
@@ -143,8 +144,8 @@ export function LeftPanel() {
       <div className="rail-foot">
         <Info size={13} />
         <p>
-          Public + partner data loaded. <strong>Lower Ground</strong> is marked complete; inventory and the storey
-          count (21 vs 24) stay provisional until drawings arrive.
+          Unit inventory, areas and the 24-level stack come from the supplied sanctioned drawings.
+          <strong> Level 01</strong> is the only level handed over; availability and prices stay demo data.
         </p>
       </div>
     </aside>
@@ -195,17 +196,52 @@ export function MobileLevelBar() {
 export function StageToolbar() {
   const focusFront = useProjectStore((state) => state.focusFront)
   const resetView = useProjectStore((state) => state.resetView)
+  const stageView = useProjectStore((state) => state.stageView)
+  const setStageView = useProjectStore((state) => state.setStageView)
+  const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
+  const selectFloor = useProjectStore((state) => state.selectFloor)
   return (
     <div className="stage-toolbar">
-      <button type="button" className="tool-btn" onClick={focusFront}>
-        <Camera size={14} />
-        Front elevation
-      </button>
-      <button type="button" className="tool-btn" onClick={resetView}>
-        <RotateCcw size={14} />
-        Reset view
-      </button>
-      <span className="orbit-hint">Drag to orbit · scroll to zoom · hover to identify a floor · click to open</span>
+      <div className="view-switch" role="group" aria-label="3D or 2D plan view">
+        <button
+          type="button"
+          className={`view-switch-btn${stageView === '3d' ? ' is-active' : ''}`}
+          onClick={() => setStageView('3d')}
+          aria-pressed={stageView === '3d'}
+        >
+          <Box size={13} />
+          3D tower
+        </button>
+        <button
+          type="button"
+          className={`view-switch-btn${stageView === '2d' ? ' is-active' : ''}`}
+          onClick={() => {
+            if (!selectedFloorId) selectFloor(FLOORS[0].id)
+            setStageView('2d')
+          }}
+          aria-pressed={stageView === '2d'}
+        >
+          <Ruler size={13} />
+          2D plan
+        </button>
+      </div>
+      {stageView === '3d' ? (
+        <>
+          <button type="button" className="tool-btn" onClick={focusFront}>
+            <Camera size={14} />
+            Front elevation
+          </button>
+          <button type="button" className="tool-btn" onClick={resetView}>
+            <RotateCcw size={14} />
+            Reset view
+          </button>
+          <span className="orbit-hint">Drag to orbit · scroll to zoom · hover to identify a floor · click to open</span>
+        </>
+      ) : (
+        <span className="orbit-hint">
+          Sanctioned drawing in black &amp; white · click any unit to read its area, dimensions and status
+        </span>
+      )}
     </div>
   )
 }
@@ -247,8 +283,9 @@ function EmptyRightPanel() {
       <div className="notice-card">
         <Info size={15} />
         <p>
-          <strong>Provisional setup.</strong> Project facts and imagery come from the official Serene Heights
-          website. Unit statuses are demo data until the developer shares the inventory sheet and sanctioned plans.
+          <strong>Official + demo data.</strong> Configuration, amenities and pricing guidance come from the official
+          June 2026 catalogue, the Serene Heights website and the partner payment guide. Unit-by-unit statuses are
+          demo data until the developer shares the inventory sheet and sanctioned plans.
         </p>
       </div>
     </div>
@@ -278,11 +315,16 @@ function UnitDetail({ floor, unit }: { floor: Floor; unit: Unit }) {
   const teamMode = useProjectStore((state) => state.teamMode)
   const setStatus = useProjectStore((state) => state.setStatus)
   const togglePublicVisible = useProjectStore((state) => state.togglePublicVisible)
+  const approvePublish = useProjectStore((state) => state.approvePublish)
+  const rejectPublish = useProjectStore((state) => state.rejectPublish)
+  const role = useProjectStore((state) => state.role)
   const setBuyer = useProjectStore((state) => state.setBuyer)
   const setNote = useProjectStore((state) => state.setNote)
   const openLead = useProjectStore((state) => state.openLead)
 
   const hidden = !teamMode && !unit.publicVisible
+  const canApprove = roleCan(role, 'publish.approve')
+  const pendingPublish = !unit.publicVisible && Boolean(unit.publishRequestedAt)
   const statusCopy: Record<UnitStatus, string> = {
     available: 'Ready to book. Confirm the current price and payment plan with the sales team.',
     reserved: 'Currently on hold. Ask sales about release dates or similar units.',
@@ -322,6 +364,15 @@ function UnitDetail({ floor, unit }: { floor: Floor; unit: Unit }) {
         </div>
       </div>
 
+      {unit.dim && (
+        <div className="unit-dims">
+          <span>
+            <Ruler size={12} /> Dimensions on the drawing
+          </span>
+          <strong>{unit.dim}</strong>
+        </div>
+      )}
+
       {unit.pricePkr && (
         <p className="price-note">
           Indicative at PKR {unit.rate?.toLocaleString('en-PK')}/sq ft · confirm final price, taxes and payment plan with sales.
@@ -345,7 +396,7 @@ function UnitDetail({ floor, unit }: { floor: Floor; unit: Unit }) {
         </button>
         <a
           className="btn btn--ghost"
-          href={`tel:${floor.zone === 'hotel' ? PROJECT.contact.apartments : PROJECT.contact.corporate}`}
+          href={`tel:${floor.zone === 'residence' ? PROJECT.contact.apartments : PROJECT.contact.corporate}`}
         >
           <Phone size={15} />
           Call sales
@@ -390,17 +441,47 @@ function UnitDetail({ floor, unit }: { floor: Floor; unit: Unit }) {
 
           <button
             type="button"
-            className={`visibility-toggle${unit.publicVisible ? ' is-public' : ''}`}
+            className={`visibility-toggle${unit.publicVisible ? ' is-public' : ''}${pendingPublish ? ' is-pending' : ''}`}
             onClick={() => togglePublicVisible(unit.id)}
             aria-pressed={unit.publicVisible}
           >
             {unit.publicVisible ? <Eye size={15} /> : <EyeOff size={15} />}
             <span>
-              <strong>{unit.publicVisible ? 'Status visible to public' : 'Status hidden from public'}</strong>
-              <small>{unit.publicVisible ? 'Visitors see the current status.' : 'Visitors see “Status on request”.'}</small>
+              <strong>
+                {unit.publicVisible
+                  ? 'Status visible to public'
+                  : pendingPublish
+                    ? 'Publish approval pending'
+                    : 'Status hidden from public'}
+              </strong>
+              <small>
+                {unit.publicVisible
+                  ? 'Visitors see the current status.'
+                  : pendingPublish
+                    ? `Requested by ${unit.publishRequestedBy ?? 'team'} · awaiting HOD, Director or CEO.`
+                    : canApprove
+                      ? 'Visitors see “Status on request”. Switch on to publish.'
+                      : 'Visitors see “Status on request”. Switch on to request approval.'}
+              </small>
             </span>
             <span className="switch" aria-hidden="true" />
           </button>
+          {pendingPublish && (
+            <div className="publish-actions publish-actions--editor">
+              {canApprove ? (
+                <>
+                  <button type="button" className="btn btn--gold btn--small approve-publish" onClick={() => approvePublish(unit.id)}>
+                    <Check size={13} /> Approve publish
+                  </button>
+                  <button type="button" className="btn btn--ghost btn--small decline-publish" onClick={() => rejectPublish(unit.id)}>
+                    Decline
+                  </button>
+                </>
+              ) : (
+                <small className="publish-wait">Waiting for HOD, Director or CEO approval — you can switch it off again to cancel.</small>
+              )}
+            </div>
+          )}
 
           <div className="field">
             <label htmlFor={`buyer-${unit.id}`}>Buyer / hold name</label>
@@ -437,6 +518,7 @@ function RightPanel() {
   const selectUnit = useProjectStore((state) => state.selectUnit)
   const clearFloor = useProjectStore((state) => state.clearFloor)
   const openLead = useProjectStore((state) => state.openLead)
+  const stageView = useProjectStore((state) => state.stageView)
   const scrollRef = useRef<HTMLDivElement>(null)
   const unitRef = useRef<HTMLDivElement>(null)
 
@@ -508,16 +590,16 @@ function RightPanel() {
           </button>
         </div>
 
-        {floor.zone === 'commercial' && floor.id === 'lg' && (
+        {floor.status === 'completed' && (
           <div className="completed-card">
             <span className="completed-icon">
               <Check size={16} />
             </span>
             <div>
-              <strong>Lower Ground is complete</strong>
+              <strong>Level 01 is handed over</strong>
               <p>
-                Marked completed from the client’s update. Fit-out, handover and commercial inventory will be added
-                once the developer shares the lower-ground document.
+                The only level confirmed complete. Shop fit-out and the final handover document are still awaited
+                from the developer.
               </p>
             </div>
           </div>
@@ -527,10 +609,10 @@ function RightPanel() {
           <>
             <div className="section-head">
               <div>
-                <p className="eyebrow">Apartments & offices</p>
-                <h3>Units on this floor</h3>
+                <p className="eyebrow">Sanctioned plan · level {floor.level}</p>
+                <h3>Units on this level</h3>
               </div>
-              <span className="sample-chip">Demo inventory</span>
+              <span className="sample-chip">Status: demo</span>
             </div>
             <div className="unit-summary-row">
               <span>
@@ -546,13 +628,7 @@ function RightPanel() {
               )}
             </div>
 
-            <FloorPlate
-              floor={floor}
-              units={floorUnits}
-              selectedUnitId={selectedUnit?.id ?? null}
-              teamMode={teamMode}
-              onSelect={(unitId) => selectUnit(unitId)}
-            />
+            {stageView === '3d' && <PlanViewer floorId={floor.id} compact />}
 
             <div className="unit-list">
               {floorUnits.map((unit) => {
@@ -601,18 +677,14 @@ function RightPanel() {
                 <p className="eyebrow">Inventory</p>
                 <h3>{floor.zone === 'roof' ? 'Rooftop amenities' : 'Floor inventory'}</h3>
               </div>
-              <span className="sample-chip sample-chip--muted">Sheet pending</span>
+              <span className="sample-chip sample-chip--muted">No saleable units</span>
             </div>
             <div className="notice-card">
               <Info size={15} />
               <p>
                 {floor.zone === 'roof'
-                  ? 'The helipad, sky garden and rooftop retreat are shown as amenities. No saleable inventory is assigned to this level.'
-                  : floor.zone === 'parking'
-                    ? 'Parking is operated as a shared building facility. Allocation and pricing will be confirmed from the developer’s sheet.'
-                    : floor.zone === 'coworking'
-                      ? 'Co-working memberships and private suites are sold on request. The level is ready for a unit layout once the operator’s plan arrives.'
-                      : 'This level is set up and ready for the developer’s floor plan and inventory sheet. No saleable units have been published yet.'}
+                  ? 'Helipad, four generators (3,500 kW), two 15,000-gallon tanks and roof plant. No saleable inventory is assigned to this level.'
+                  : 'Parking is operated as a shared building facility with a ramp loop and three lifts. Bays are allocated on request rather than sold as units.'}
               </p>
             </div>
             <div className="unit-cta-row">
@@ -624,7 +696,7 @@ function RightPanel() {
                 <MessageSquareText size={15} />
                 Ask about this floor
               </button>
-              <a className="btn btn--ghost" href={`tel:${floor.zone === 'hotel' ? PROJECT.contact.apartments : PROJECT.contact.corporate}`}>
+              <a className="btn btn--ghost" href={`tel:${floor.zone === 'residence' ? PROJECT.contact.apartments : PROJECT.contact.corporate}`}>
                 <Phone size={15} />
                 Call sales
               </a>

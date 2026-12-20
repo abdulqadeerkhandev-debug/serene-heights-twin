@@ -97,7 +97,7 @@ export function LeadModal() {
       phone,
       email,
       message,
-      floorId: floorId || 'gf',
+      floorId: floorId || 'l01',
       unitId: selectedUnit?.id,
     })
     setError(null)

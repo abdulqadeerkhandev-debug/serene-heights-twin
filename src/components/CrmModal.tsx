@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Building2,
+  Camera,
   ChevronRight,
   CircleDollarSign,
   Cloud,
@@ -17,7 +18,6 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  UserRound,
   X,
 } from 'lucide-react'
 import {
@@ -30,14 +30,18 @@ import {
   type SyncDirection,
   type SyncEvent,
 } from '../data/crm'
+import { TEAM_ROLES, roleCan, roleMeta } from '../data/roles'
 import { formatPkr, useProjectStore, type CrmTab } from '../store/useProjectStore'
 import { formatRelative } from '../lib/time'
+import { useTenant } from '../lib/tenant'
+import { SiteTab } from './SiteTab'
 
-const TAB_META: Array<{ id: CrmTab; label: string; ceoOnly?: boolean }> = [
+const TAB_META: Array<{ id: CrmTab; label: string; cap?: 'executive' | 'connectors' }> = [
   { id: 'pipeline', label: 'Pipeline' },
+  { id: 'site', label: 'Site & progress' },
   { id: 'activity', label: 'Activity' },
-  { id: 'connections', label: 'Connections' },
-  { id: 'executive', label: 'Executive', ceoOnly: true },
+  { id: 'connections', label: 'Connections', cap: 'connectors' },
+  { id: 'executive', label: 'Executive', cap: 'executive' },
 ]
 
 const DIRECTION_META: Record<SyncDirection, { label: string; icon: typeof Inbox; color: string }> = {
@@ -55,7 +59,7 @@ const SAMPLE_PAYLOAD = `{
     "name": "Ahmed Raza",
     "phone": "+923001234567",
     "email": "ahmed@example.com",
-    "interest": { "floor": "20F", "unit": "2002", "areaSqft": 532 },
+    "interest": { "floor": "L18", "unit": "1803", "areaSqft": 1215 },
     "message": "Please share the payment plan.",
     "consent": true
   }
@@ -132,6 +136,7 @@ function PipelineTab() {
   const leads = useProjectStore((state) => state.leads)
   const setLeadStatus = useProjectStore((state) => state.setLeadStatus)
   const role = useProjectStore((state) => state.role)
+  const canEditLeads = roleCan(role, 'leads.edit')
 
   const counts = useMemo(() => {
     const base: Record<LeadStatus, number> = { new: 0, contacted: 0, qualified: 0, won: 0, lost: 0 }
@@ -162,8 +167,9 @@ function PipelineTab() {
             <h3>Enquiries from the 3D gallery and sales office</h3>
           </div>
           <p className="crm-body-hint">
-            Change a stage here and it is pushed to the CRM connector. New enquiries from the 3D gallery appear on
-            this list instantly. {role === 'sales' ? 'Switch to CEO view for the executive summary.' : ''}
+            {canEditLeads
+              ? `Change a stage here and it is pushed to the CRM connector. New enquiries from the 3D gallery appear on this list instantly. Acting as ${roleMeta(role).label}.`
+              : `Read-only for ${roleMeta(role).label}: the pipeline is visible for site context, but stage changes are made by Sales, HOD, Director or CEO.`}
           </p>
         </div>
 
@@ -202,7 +208,9 @@ function PipelineTab() {
                     className="status-select lead-status-select"
                     aria-label={`Stage for ${lead.ref}`}
                     value={lead.status}
-                    style={{ color: meta.color, background: meta.soft, borderColor: `${meta.color}55` }}
+                    disabled={!canEditLeads}
+                    title={canEditLeads ? undefined : 'Read-only for your role'}
+                    style={{ color: meta.color, background: meta.soft, borderColor: `${meta.color}55`, opacity: canEditLeads ? 1 : 0.7 }}
                     onChange={(event) => setLeadStatus(lead.id, event.target.value as LeadStatus)}
                   >
                     {LEAD_STATUS_ORDER.map((status) => (
@@ -266,6 +274,7 @@ function ActivityTab() {
 }
 
 function ConnectionsTab() {
+  const role = useProjectStore((state) => state.role)
   const crmConnector = useProjectStore((state) => state.crmConnector)
   const setCrmConnector = useProjectStore((state) => state.setCrmConnector)
   const crmRuns = useProjectStore((state) => state.crmRuns)
@@ -284,8 +293,10 @@ function ConnectionsTab() {
     [],
   )
 
+  const canConnect = roleCan(role, 'connectors')
+
   const startSync = () => {
-    if (syncing) return
+    if (!canConnect || syncing) return
     setSyncing(true)
     setSyncNote(null)
     timerRef.current = window.setTimeout(() => {
@@ -297,6 +308,12 @@ function ConnectionsTab() {
 
   return (
     <div className="crm-body crm-connections">
+      {!canConnect && (
+        <div className="role-restricted" role="status">
+          <ShieldCheck size={15} /> {roleMeta(role).label} can view connector status only — HOD, Director or CEO runs
+          CRM sync and switches connectors.
+        </div>
+      )}
       <div className="crm-body-head">
         <div>
           <p className="eyebrow eyebrow--gold">Connectors</p>
@@ -319,6 +336,7 @@ function ConnectionsTab() {
               aria-checked={active}
               className={`connector-card${active ? ' is-active' : ''}`}
               onClick={() => setCrmConnector(connector.id)}
+              disabled={!canConnect}
             >
               <span className="connector-icon">
                 <Plug size={15} />
@@ -348,7 +366,7 @@ function ConnectionsTab() {
               </p>
             </div>
           </div>
-          <button type="button" className="btn btn--gold btn--wide" onClick={startSync} disabled={syncing}>
+          <button type="button" className="btn btn--gold btn--wide" onClick={startSync} disabled={syncing || !canConnect}>
             <RefreshCw size={14} className={syncing ? 'is-spinning' : undefined} />
             {syncing ? 'Syncing with demo CRM…' : 'Run two-way sync now'}
           </button>
@@ -448,7 +466,7 @@ function ExecutiveTab() {
       <div className="crm-body-head">
         <div>
           <p className="eyebrow eyebrow--gold">
-            <Crown size={12} /> CEO view
+            <Crown size={12} /> Executive view
           </p>
           <h3>One screen for pipeline, inventory and sync health</h3>
         </div>
@@ -485,7 +503,7 @@ function ExecutiveTab() {
             <RefreshCw size={13} /> Sync health
           </span>
           <strong>{syncLog.length > 0 ? 'Healthy' : 'Idle'}</strong>
-          <small>{crmRuns} manual sync{crmRuns === 1 ? '' : 's'} · {formatRelative(lastSyncAt ?? Date.now())}</small>
+          <small>{crmRuns} manual sync{crmRuns === 1 ? '' : 's'} · {(lastSyncAt ? formatRelative(lastSyncAt) : 'Not yet')}</small>
         </div>
       </div>
 
@@ -590,7 +608,9 @@ export function CrmModal() {
   const lastSyncAt = useProjectStore((state) => state.lastSyncAt)
   const crmConnector = useProjectStore((state) => state.crmConnector)
   const crmRuns = useProjectStore((state) => state.crmRuns)
+  const siteUpdates = useProjectStore((state) => state.siteUpdates)
   const closeRef = useRef<HTMLButtonElement>(null)
+  const tenant = useTenant()
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -600,9 +620,10 @@ export function CrmModal() {
     return () => window.removeEventListener('keydown', onKey)
   }, [closeCrm])
 
-  const tabs = TAB_META.filter((tab) => !tab.ceoOnly || role === 'ceo')
+  const tabs = TAB_META.filter((tab) => !tab.cap || roleCan(role, tab.cap))
   const activeTab: CrmTab = tabs.some((tab) => tab.id === crmTab) ? crmTab : 'pipeline'
   const newCount = leads.filter((lead) => lead.status === 'new').length
+  const currentRole = roleMeta(role)
 
   return (
     <div
@@ -616,32 +637,15 @@ export function CrmModal() {
         <div className="crm-head">
           <div className="crm-head-copy">
             <p className="eyebrow eyebrow--gold">
-              <Cloud size={12} /> Team workspace · demo connector
+              <Cloud size={12} /> Team workspace · {tenant.crm.label ?? 'demo connector'}
             </p>
-            <h2 id="crm-title">Sales CRM sync</h2>
+            <h2 id="crm-title">Team workspace &amp; CRM sync</h2>
             <p className="inventory-sub">
-              Enquiries from the 3D gallery, stage changes and unit edits — synced with the sales CRM in one place.
+              Enquiries, inventory, live site cameras and construction updates — one workspace for the whole team,
+              synced with the sales CRM.
             </p>
           </div>
           <div className="crm-head-actions">
-            <div className="role-switch" role="group" aria-label="Team role preview">
-              <button
-                type="button"
-                className={role === 'sales' ? 'is-active' : ''}
-                onClick={() => setRole('sales')}
-                aria-pressed={role === 'sales'}
-              >
-                <UserRound size={12} /> Sales view
-              </button>
-              <button
-                type="button"
-                className={role === 'ceo' ? 'is-active' : ''}
-                onClick={() => setRole('ceo')}
-                aria-pressed={role === 'ceo'}
-              >
-                <Crown size={12} /> CEO view
-              </button>
-            </div>
             <button
               ref={closeRef}
               type="button"
@@ -654,7 +658,30 @@ export function CrmModal() {
           </div>
         </div>
 
-        <div className="crm-tabs" role="tablist" aria-label="CRM sections">
+        <div className="role-bar">
+          <div className="role-switch" role="group" aria-label="Team role (demo: switch freely)">
+            {TEAM_ROLES.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`role-switch-btn${role === item.id ? ' is-active' : ''}`}
+                style={role === item.id ? { borderColor: `${item.color}88`, color: item.color, background: `${item.color}1c` } : undefined}
+                onClick={() => setRole(item.id)}
+                aria-pressed={role === item.id}
+                title={item.blurb}
+              >
+                <span className="role-dot" style={{ background: item.color }} aria-hidden="true" />
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <p className="role-blurb">
+            <strong style={{ color: currentRole.color }}>{currentRole.label}</strong> — {currentRole.blurb}{' '}
+            <em>Demo: switch roles freely to preview each view. Production maps roles to real logins.</em>
+          </p>
+        </div>
+
+        <div className="crm-tabs" role="tablist" aria-label="Team workspace sections">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -664,9 +691,11 @@ export function CrmModal() {
               className={`crm-tab${activeTab === tab.id ? ' is-active' : ''}`}
               onClick={() => setCrmTab(tab.id)}
             >
+              {tab.id === 'site' && <Camera size={13} />}
               {tab.label}
               {tab.id === 'pipeline' && newCount > 0 && <span className="crm-tab-badge">{newCount} new</span>}
               {tab.id === 'activity' && <span className="crm-tab-count">{syncLog.length}</span>}
+              {tab.id === 'site' && <span className="crm-tab-count">{siteUpdates.length}</span>}
             </button>
           ))}
         </div>
@@ -674,16 +703,17 @@ export function CrmModal() {
         <SyncBadge lastSyncAt={lastSyncAt} connectorId={crmConnector} runs={crmRuns} />
 
         {activeTab === 'pipeline' && <PipelineTab />}
+        {activeTab === 'site' && <SiteTab />}
         {activeTab === 'activity' && <ActivityTab />}
         {activeTab === 'connections' && <ConnectionsTab />}
-        {activeTab === 'executive' && role === 'ceo' && <ExecutiveTab />}
+        {activeTab === 'executive' && roleCan(role, 'executive') && <ExecutiveTab />}
 
         <div className="crm-foot">
           <span>
-            <Database size={12} /> Demo data only · stored in this browser · no live CRM credentials yet
+            <Database size={12} /> {tenant.dataOwnershipNote ?? 'Demo data only · stored in this browser'}
           </span>
           <span>
-            <Building2 size={12} /> Serene Heights Lahore · 3D Sales Gallery
+            <Building2 size={12} /> {tenant.brandName} · {tenant.productName}
           </span>
         </div>
       </div>

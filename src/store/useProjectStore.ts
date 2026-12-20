@@ -19,12 +19,23 @@ import {
   type SyncDirection,
   type SyncEvent,
 } from '../data/crm'
+import { isTeamRole, roleCan, roleMeta, type TeamRole } from '../data/roles'
+import {
+  initialFloorProgress,
+  initialSiteUpdates,
+  type FloorProgress,
+  type SiteUpdate,
+  type SiteUpdateInput,
+} from '../data/site'
+import { emitNexoraEvent } from '../lib/nexora'
+import { getTenant } from '../lib/tenant'
 
 export const DEMO_TEAM_PIN = '2468'
 
+export type { TeamRole } from '../data/roles'
 export type CameraGoal = 'overview' | 'front' | 'floor'
-export type TeamRole = 'sales' | 'ceo'
-export type CrmTab = 'pipeline' | 'activity' | 'connections' | 'executive'
+export type StageView = '3d' | '2d'
+export type CrmTab = 'pipeline' | 'activity' | 'site' | 'connections' | 'executive'
 
 export interface LeadInput {
   name: string
@@ -41,6 +52,8 @@ export interface LeadTarget {
   unitId: string | null
 }
 
+export type NewSiteUpdate = Omit<SiteUpdateInput, 'by'>
+
 interface ProjectState {
   units: Record<string, Unit>
   selectedFloorId: string | null
@@ -52,12 +65,17 @@ interface ProjectState {
   pinError: string | null
   inventoryOpen: boolean
   crmOpen: boolean
+  /** Explorer presentation: 3D tower or the 2D sanctioned plan sheet. */
+  stageView: StageView
+  adminOpen: boolean
   crmTab: CrmTab
   crmConnector: string
   crmRuns: number
   lastSyncAt: number | null
   leads: Lead[]
   syncLog: SyncEvent[]
+  siteUpdates: SiteUpdate[]
+  floorProgress: Record<string, FloorProgress>
   leadTarget: LeadTarget | null
   cameraGoal: CameraGoal
   cameraNonce: number
@@ -75,14 +93,21 @@ interface ProjectState {
   setRole: (role: TeamRole) => void
   openInventory: () => void
   closeInventory: () => void
+  setStageView: (view: StageView) => void
+  openAdmin: () => void
+  closeAdmin: () => void
   setStatus: (unitId: string, status: UnitStatus) => void
   togglePublicVisible: (unitId: string) => void
+  approvePublish: (unitId: string) => void
+  rejectPublish: (unitId: string) => void
   setBuyer: (unitId: string, buyer: string) => void
   setNote: (unitId: string, note: string) => void
   openLead: (target?: Partial<LeadTarget>) => void
   closeLead: () => void
   addLead: (input: LeadInput) => Lead
   setLeadStatus: (leadId: string, status: LeadStatus) => void
+  addSiteUpdate: (input: NewSiteUpdate) => SiteUpdate | null
+  toggleSiteUpdatePublic: (id: string) => void
   openCrm: (tab?: CrmTab) => void
   closeCrm: () => void
   setCrmTab: (tab: CrmTab) => void
@@ -93,7 +118,15 @@ interface ProjectState {
 
 type PersistedState = Pick<
   ProjectState,
-  'units' | 'leads' | 'syncLog' | 'crmConnector' | 'crmRuns' | 'lastSyncAt' | 'role'
+  | 'units'
+  | 'leads'
+  | 'syncLog'
+  | 'crmConnector'
+  | 'crmRuns'
+  | 'lastSyncAt'
+  | 'role'
+  | 'siteUpdates'
+  | 'floorProgress'
 >
 
 const cloneInitialUnits = (): Record<string, Unit> =>
@@ -104,6 +137,21 @@ const cloneInitialUnits = (): Record<string, Unit> =>
 const SYNC_LOG_LIMIT = 40
 const SALES_OWNERS = ['Sana · Sales', 'Bilal · Sales', 'Aisha · Sales']
 const MINUTE = 60 * 1000
+
+function defaultConnector(): string {
+  return getTenant().crm.defaultConnector || 'zameen'
+}
+
+/** Tabs that need an elevated capability; lower roles fall back to the pipeline. */
+const TAB_CAPABILITY: Partial<Record<CrmTab, 'executive' | 'connectors'>> = {
+  executive: 'executive',
+  connections: 'connectors',
+}
+
+function tabAllowed(role: TeamRole, tab: CrmTab): boolean {
+  const needed = TAB_CAPABILITY[tab]
+  return !needed || roleCan(role, needed)
+}
 
 let eventSeq = 0
 function makeEvent(
@@ -142,12 +190,16 @@ export const useProjectStore = create<ProjectState>()(
       pinError: null,
       inventoryOpen: false,
       crmOpen: false,
+      stageView: '3d',
+      adminOpen: false,
       crmTab: 'pipeline',
-      crmConnector: 'zameen',
+      crmConnector: defaultConnector(),
       crmRuns: 0,
       lastSyncAt: Date.now() - 8 * MINUTE,
       leads: initialLeads(),
       syncLog: initialSyncLog(),
+      siteUpdates: initialSiteUpdates(),
+      floorProgress: initialFloorProgress(),
       leadTarget: null,
       cameraGoal: 'overview',
       cameraNonce: 0,
@@ -206,19 +258,23 @@ export const useProjectStore = create<ProjectState>()(
       },
 
       lockTeam: () =>
-        set({ teamMode: false, inventoryOpen: false, crmOpen: false, role: 'sales' }),
+        set({ teamMode: false, inventoryOpen: false, crmOpen: false, adminOpen: false, role: 'sales' }),
 
       setRole: (role) =>
         set((state) => ({
           role,
-          crmTab: role !== 'ceo' && state.crmTab === 'executive' ? 'pipeline' : state.crmTab,
+          crmTab: tabAllowed(role, state.crmTab) ? state.crmTab : 'pipeline',
         })),
 
       openInventory: () => set({ inventoryOpen: true }),
       closeInventory: () => set({ inventoryOpen: false }),
+      setStageView: (view) => set({ stageView: view }),
+      openAdmin: () => set({ adminOpen: true }),
+      closeAdmin: () => set({ adminOpen: false }),
 
       setStatus: (unitId, status) =>
         set((state) => {
+          if (!state.teamMode || !roleCan(state.role, 'inventory.edit')) return state
           const unit = state.units[unitId]
           if (!unit || unit.status === status) return state
           const now = Date.now()
@@ -227,6 +283,14 @@ export const useProjectStore = create<ProjectState>()(
             status === 'reserved'
               ? `${unit.floorLabel} · hold created (${holdRef}) · pushed to ${connectorLabel(state.crmConnector)}.`
               : `${unit.floorLabel} · ${unit.type} · status pushed to ${connectorLabel(state.crmConnector)}.`
+          emitNexoraEvent('unit.status_changed', {
+            unitId,
+            code: unit.code,
+            floor: unit.floorLabel,
+            from: unit.status,
+            to: status,
+            by: roleMeta(state.role).label,
+          })
           return {
             units: {
               ...state.units,
@@ -255,21 +319,152 @@ export const useProjectStore = create<ProjectState>()(
 
       togglePublicVisible: (unitId) =>
         set((state) => {
+          if (!state.teamMode || !roleCan(state.role, 'inventory.edit')) return state
           const unit = state.units[unitId]
           if (!unit) return state
-          const nextVisible = !unit.publicVisible
+          const now = Date.now()
+          const actor = roleMeta(state.role).label
+
+          // Hiding is always allowed for inventory editors (it is conservative).
+          if (unit.publicVisible) {
+            emitNexoraEvent('unit.visibility_changed', {
+              unitId,
+              code: unit.code,
+              floor: unit.floorLabel,
+              publicVisible: false,
+              by: actor,
+            })
+            return {
+              units: {
+                ...state.units,
+                [unitId]: {
+                  ...unit,
+                  publicVisible: false,
+                  publishRequestedAt: undefined,
+                  publishRequestedBy: undefined,
+                },
+              },
+              syncLog: appendLog(state.syncLog, [
+                makeEvent(
+                  'system',
+                  `Visibility rule changed · Unit ${unit.code}`,
+                  'Real status hidden from public view — the team still sees it.',
+                  now,
+                ),
+              ]),
+            }
+          }
+
+          // Publishing a hidden status needs elevated approval.
+          if (!roleCan(state.role, 'publish.approve')) {
+            if (unit.publishRequestedAt) return state
+            emitNexoraEvent('unit.publish_requested', {
+              unitId,
+              code: unit.code,
+              floor: unit.floorLabel,
+              by: actor,
+            })
+            return {
+              units: {
+                ...state.units,
+                [unitId]: { ...unit, publishRequestedAt: now, publishRequestedBy: actor },
+              },
+              syncLog: appendLog(state.syncLog, [
+                makeEvent(
+                  'system',
+                  `Publish approval requested · Unit ${unit.code}`,
+                  `${actor} asked HOD, Director or CEO to publish this hidden status to the public gallery.`,
+                  now,
+                ),
+              ]),
+            }
+          }
+
+          emitNexoraEvent('unit.visibility_changed', {
+            unitId,
+            code: unit.code,
+            floor: unit.floorLabel,
+            publicVisible: true,
+            by: actor,
+          })
           return {
             units: {
               ...state.units,
-              [unitId]: { ...unit, publicVisible: nextVisible },
+              [unitId]: {
+                ...unit,
+                publicVisible: true,
+                publishRequestedAt: undefined,
+                publishRequestedBy: undefined,
+              },
             },
             syncLog: appendLog(state.syncLog, [
               makeEvent(
                 'system',
                 `Visibility rule changed · Unit ${unit.code}`,
-                nextVisible
-                  ? 'Status is now shown in the public gallery.'
-                  : 'Real status hidden from public view — the team still sees it.',
+                `Status is now shown in the public gallery (approved by ${actor}).`,
+                now,
+              ),
+            ]),
+          }
+        }),
+
+      approvePublish: (unitId) =>
+        set((state) => {
+          if (!state.teamMode || !roleCan(state.role, 'publish.approve')) return state
+          const unit = state.units[unitId]
+          if (!unit || !unit.publishRequestedAt) return state
+          const now = Date.now()
+          const actor = roleMeta(state.role).label
+          emitNexoraEvent('unit.published', {
+            unitId,
+            code: unit.code,
+            floor: unit.floorLabel,
+            approvedBy: actor,
+            requestedBy: unit.publishRequestedBy ?? 'team',
+          })
+          return {
+            units: {
+              ...state.units,
+              [unitId]: {
+                ...unit,
+                publicVisible: true,
+                publishRequestedAt: undefined,
+                publishRequestedBy: undefined,
+              },
+            },
+            syncLog: appendLog(state.syncLog, [
+              makeEvent(
+                'system',
+                `Publish approved · Unit ${unit.code}`,
+                `${actor} approved publishing the real status to the public gallery (requested by ${unit.publishRequestedBy ?? 'team'}).`,
+                now,
+              ),
+            ]),
+          }
+        }),
+
+      rejectPublish: (unitId) =>
+        set((state) => {
+          if (!state.teamMode || !roleCan(state.role, 'publish.approve')) return state
+          const unit = state.units[unitId]
+          if (!unit || !unit.publishRequestedAt) return state
+          const actor = roleMeta(state.role).label
+          emitNexoraEvent('unit.publish_declined', {
+            unitId,
+            code: unit.code,
+            floor: unit.floorLabel,
+            by: actor,
+          })
+          return {
+            units: {
+              ...state.units,
+              [unitId]: { ...unit, publishRequestedAt: undefined, publishRequestedBy: undefined },
+            },
+            syncLog: appendLog(state.syncLog, [
+              makeEvent(
+                'system',
+                `Publish request declined · Unit ${unit.code}`,
+                `${actor} kept this unit hidden from the public gallery.`,
               ),
             ]),
           }
@@ -277,6 +472,7 @@ export const useProjectStore = create<ProjectState>()(
 
       setBuyer: (unitId, buyer) =>
         set((state) => {
+          if (!state.teamMode || !roleCan(state.role, 'inventory.edit')) return state
           const unit = state.units[unitId]
           if (!unit) return state
           return { units: { ...state.units, [unitId]: { ...unit, buyer } } }
@@ -284,6 +480,7 @@ export const useProjectStore = create<ProjectState>()(
 
       setNote: (unitId, note) =>
         set((state) => {
+          if (!state.teamMode || !roleCan(state.role, 'inventory.edit')) return state
           const unit = state.units[unitId]
           if (!unit) return state
           return { units: { ...state.units, [unitId]: { ...unit, note } } }
@@ -347,11 +544,26 @@ export const useProjectStore = create<ProjectState>()(
           syncLog: appendLog(state.syncLog, events),
           lastSyncAt: now,
         })
+        emitNexoraEvent('lead.created', {
+          ref: lead.ref,
+          name: lead.name,
+          phone: lead.phone,
+          email: lead.email ?? null,
+          floor: floor.code,
+          floorName: floor.name,
+          unit: unit?.code ?? null,
+          valuePkr: lead.valuePkr ?? null,
+          status: lead.status,
+          owner: lead.owner,
+          source: lead.source,
+          message: lead.message ?? null,
+        })
         return lead
       },
 
       setLeadStatus: (leadId, status) => {
         const state = get()
+        if (!roleCan(state.role, 'leads.edit')) return
         const lead = state.leads.find((item) => item.id === leadId)
         if (!lead || lead.status === status) return
         const now = Date.now()
@@ -369,23 +581,96 @@ export const useProjectStore = create<ProjectState>()(
           ]),
           lastSyncAt: now,
         })
-        if (status === 'new') return
+        emitNexoraEvent('lead.stage_changed', {
+          ref: lead.ref,
+          from: lead.status,
+          to: status,
+          by: roleMeta(state.role).label,
+        })
+      },
+
+      addSiteUpdate: (input) => {
+        const state = get()
+        if (!state.teamMode || !roleCan(state.role, 'progress.edit')) return null
+        const floor = getFloor(input.floorId)
+        if (!floor) return null
+        const now = Date.now()
+        const percent = Math.max(0, Math.min(100, Math.round(input.percent)))
+        const update: SiteUpdate = {
+          id: `site-${now.toString(36)}-${state.siteUpdates.length + 1}`,
+          floorId: floor.id,
+          floorLabel: floor.code,
+          stage: input.stage,
+          percent,
+          note: input.note.trim() || 'Progress update logged from site camera.',
+          cameraId: input.cameraId,
+          publicVisible: input.publicVisible,
+          at: now,
+          by: roleMeta(state.role).label,
+          snapshot: input.snapshot,
+        }
+        set({
+          siteUpdates: [update, ...state.siteUpdates].slice(0, 60),
+          floorProgress: {
+            ...state.floorProgress,
+            [floor.id]: { percent, stage: input.stage, updatedAt: now },
+          },
+          syncLog: appendLog(state.syncLog, [
+            makeEvent(
+              'system',
+              `Site update · ${floor.code} ${percent}%`,
+              `${update.note} (${update.cameraId} · ${update.by} · ${update.publicVisible ? 'public' : 'internal'})`,
+              now,
+            ),
+          ]),
+        })
+        emitNexoraEvent('progress.updated', {
+          floor: floor.code,
+          floorId: floor.id,
+          stage: update.stage,
+          percent,
+          note: update.note,
+          cameraId: update.cameraId,
+          publicVisible: update.publicVisible,
+          by: update.by,
+        })
+        return update
+      },
+
+      toggleSiteUpdatePublic: (id) => {
+        const state = get()
+        if (!state.teamMode || !roleCan(state.role, 'publish.approve')) return
+        const update = state.siteUpdates.find((item) => item.id === id)
+        if (!update) return
+        const next = !update.publicVisible
+        set({
+          siteUpdates: state.siteUpdates.map((item) =>
+            item.id === id ? { ...item, publicVisible: next } : item,
+          ),
+        })
+        emitNexoraEvent('progress.visibility_changed', {
+          id,
+          floor: update.floorLabel,
+          publicVisible: next,
+          by: roleMeta(state.role).label,
+        })
       },
 
       openCrm: (tab) =>
         set((state) => ({
           crmOpen: true,
           inventoryOpen: false,
-          crmTab:
-            tab && (tab !== 'executive' || state.role === 'ceo') ? tab : state.crmTab,
+          crmTab: tab && tabAllowed(state.role, tab) ? tab : state.crmTab,
         })),
 
       closeCrm: () => set({ crmOpen: false }),
 
-      setCrmTab: (tab) => set({ crmTab: tab }),
+      setCrmTab: (tab) =>
+        set((state) => (tabAllowed(state.role, tab) ? { crmTab: tab } : state)),
 
       setCrmConnector: (connectorId) => {
         const state = get()
+        if (!roleCan(state.role, 'connectors')) return
         if (state.crmConnector === connectorId) return
         set({
           crmConnector: connectorId,
@@ -397,10 +682,17 @@ export const useProjectStore = create<ProjectState>()(
             ),
           ]),
         })
+        emitNexoraEvent('crm.connector_switched', {
+          connector: connectorId,
+          by: roleMeta(state.role).label,
+        })
       },
 
       runCrmSync: () => {
         const state = get()
+        if (!roleCan(state.role, 'connectors')) {
+          return 'Your role can view this panel but cannot run CRM sync — ask HOD, Director or CEO.'
+        }
         const run = state.crmRuns + 1
         const now = Date.now()
         const connector = connectorLabel(state.crmConnector)
@@ -510,12 +802,23 @@ export const useProjectStore = create<ProjectState>()(
           lastSyncAt: now,
         })
 
-        return pulled > 0
-          ? `${pulled} update${pulled > 1 ? 's' : ''} pulled · outbound queue flushed`
-          : `Already in sync · ${unitCount} units and ${leads.length} leads checked`
+        const summary =
+          pulled > 0
+            ? `${pulled} update${pulled > 1 ? 's' : ''} pulled · outbound queue flushed`
+            : `Already in sync · ${unitCount} units and ${leads.length} leads checked`
+        emitNexoraEvent('crm.sync_completed', {
+          connector: state.crmConnector,
+          run,
+          pulled,
+          unitsChecked: unitCount,
+          leadsChecked: leads.length,
+          summary,
+          by: roleMeta(state.role).label,
+        })
+        return summary
       },
 
-      resetDemo: () =>
+      resetDemo: () => {
         set({
           units: cloneInitialUnits(),
           selectedUnitId: null,
@@ -524,13 +827,18 @@ export const useProjectStore = create<ProjectState>()(
           leadTarget: null,
           leads: initialLeads(),
           syncLog: initialSyncLog(),
+          siteUpdates: initialSiteUpdates(),
+          floorProgress: initialFloorProgress(),
+          crmConnector: defaultConnector(),
           crmRuns: 0,
           lastSyncAt: Date.now(),
-        }),
+        })
+        emitNexoraEvent('inventory.reset', { by: 'team' })
+      },
     }),
     {
       name: 'serene-heights-demo-v1',
-      version: 2,
+      version: 6,
       partialize: (state): PersistedState => ({
         units: state.units,
         leads: state.leads,
@@ -539,29 +847,39 @@ export const useProjectStore = create<ProjectState>()(
         crmRuns: state.crmRuns,
         lastSyncAt: state.lastSyncAt,
         role: state.role,
+        siteUpdates: state.siteUpdates,
+        floorProgress: state.floorProgress,
       }),
       migrate: (persisted, version) => {
         const saved = (persisted ?? {}) as Partial<PersistedState>
-        if (version < 2) {
-          return {
-            units: saved.units ?? cloneInitialUnits(),
-            leads: initialLeads(),
-            syncLog: initialSyncLog(),
-            crmConnector: 'zameen',
-            crmRuns: 0,
-            lastSyncAt: Date.now() - 8 * MINUTE,
-            role: 'sales',
+        const fresh = cloneInitialUnits()
+        // Keep saved edits for units that still exist in the current inventory;
+        // any newly modelled units are seeded from INITIAL_UNITS.
+        const mergedUnits: Record<string, Unit> = { ...fresh }
+        if (saved.units) {
+          for (const [id, unit] of Object.entries(saved.units)) {
+            if (mergedUnits[id] && unit && typeof unit === 'object') {
+              mergedUnits[id] = { ...mergedUnits[id], ...unit }
+            }
           }
         }
-        return {
-          units: saved.units ?? cloneInitialUnits(),
-          leads: saved.leads ?? initialLeads(),
-          syncLog: saved.syncLog ?? initialSyncLog(),
-          crmConnector: saved.crmConnector ?? 'zameen',
-          crmRuns: saved.crmRuns ?? 0,
-          lastSyncAt: saved.lastSyncAt ?? null,
-          role: saved.role === 'ceo' ? 'ceo' : 'sales',
+        // v5 replaced the demo inventory with the sanctioned 24-level plan set;
+        // v6 re-seeded the progress grid, whose floor ids still used the old
+        // model (lg/gf/f6…). Sessions older than v6 re-seed both.
+        const sane = version >= 6
+        const base = {
+          units: mergedUnits,
+          leads: sane && saved.leads ? saved.leads : initialLeads(),
+          syncLog: sane && saved.syncLog ? saved.syncLog : initialSyncLog(),
+          crmConnector: saved.crmConnector ?? defaultConnector(),
+          crmRuns: sane ? (saved.crmRuns ?? 0) : 0,
+          lastSyncAt: sane ? (saved.lastSyncAt ?? null) : Date.now() - 8 * MINUTE,
+          role: isTeamRole(saved.role) ? saved.role : ('sales' as TeamRole),
+          siteUpdates: sane && saved.siteUpdates ? saved.siteUpdates : initialSiteUpdates(),
+          floorProgress:
+            sane && saved.floorProgress ? saved.floorProgress : initialFloorProgress(),
         }
+        return base
       },
     },
   ),

@@ -12,9 +12,12 @@ import '@fontsource/manrope/700.css'
 import '@fontsource/manrope/800.css'
 import './index.css'
 import App from './App.tsx'
+import { initTenant } from './lib/tenant'
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+void initTenant().finally(() => {
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <App />
+    </StrictMode>,
+  )
+})

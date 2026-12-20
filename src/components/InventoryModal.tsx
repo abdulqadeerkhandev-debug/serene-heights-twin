@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Database, Eye, EyeOff, RotateCcw, X } from 'lucide-react'
+import { Check, Database, Eye, EyeOff, RotateCcw, X } from 'lucide-react'
 import {
   FLOORS,
   STATUS_META,
@@ -8,6 +8,7 @@ import {
   type UnitStatus,
 } from '../data/project'
 import { formatArea, formatPkr, useProjectStore } from '../store/useProjectStore'
+import { roleCan, roleMeta } from '../data/roles'
 
 type StatusFilter = 'all' | UnitStatus
 
@@ -23,11 +24,15 @@ export function InventoryModal() {
   const closeInventory = useProjectStore((state) => state.closeInventory)
   const setStatus = useProjectStore((state) => state.setStatus)
   const togglePublicVisible = useProjectStore((state) => state.togglePublicVisible)
+  const approvePublish = useProjectStore((state) => state.approvePublish)
+  const rejectPublish = useProjectStore((state) => state.rejectPublish)
+  const role = useProjectStore((state) => state.role)
+  const canApprove = roleCan(role, 'publish.approve')
   const resetDemo = useProjectStore((state) => state.resetDemo)
   const selectFloor = useProjectStore((state) => state.selectFloor)
   const selectUnit = useProjectStore((state) => state.selectUnit)
   const [filter, setFilter] = useState<StatusFilter>('all')
-  const [zoneFilter, setZoneFilter] = useState<'all' | 'hotel' | 'office'>('all')
+  const [zoneFilter, setZoneFilter] = useState<'all' | 'shop' | 'residence'>('all')
   const [query, setQuery] = useState('')
 
   useEffect(() => {
@@ -55,6 +60,7 @@ export function InventoryModal() {
       reserved: list.filter((unit) => unit.status === 'reserved').length,
       sold: list.filter((unit) => unit.status === 'sold').length,
       hidden: list.filter((unit) => !unit.publicVisible).length,
+      pending: list.filter((unit) => !unit.publicVisible && unit.publishRequestedAt).length,
     }
   }, [units])
 
@@ -93,7 +99,11 @@ export function InventoryModal() {
             </p>
             <h2 id="inventory-title">Inventory & availability</h2>
             <p className="inventory-sub">
-              Change status, choose what the public can see, and jump straight to a unit on the 3D model.
+              Change status, choose what the public can see, and jump straight to a unit on the 3D model.{' '}
+              <strong>Acting as {roleMeta(role).label}</strong> —{' '}
+              {canApprove
+                ? 'you can publish hidden statuses directly.'
+                : 'publishing a hidden status needs HOD, Director or CEO approval.'}
             </p>
           </div>
           <button type="button" className="icon-btn" onClick={closeInventory} aria-label="Close inventory">
@@ -138,7 +148,7 @@ export function InventoryModal() {
             ))}
           </div>
           <div className="segmented segmented--filters" role="group" aria-label="Filter by type">
-            {(['all', 'hotel', 'office'] as const).map((zone) => (
+            {(['all', 'shop', 'residence'] as const).map((zone) => (
               <button
                 key={zone}
                 type="button"
@@ -205,16 +215,54 @@ export function InventoryModal() {
                     </select>
                   </td>
                   <td>
-                    <button
-                      type="button"
-                      className={`public-toggle${unit.publicVisible ? ' is-public' : ''}`}
-                      onClick={() => togglePublicVisible(unit.id)}
-                      aria-pressed={unit.publicVisible}
-                      title={unit.publicVisible ? 'Visible to public' : 'Hidden from public'}
-                    >
-                      {unit.publicVisible ? <Eye size={15} /> : <EyeOff size={15} />}
-                      <span>{unit.publicVisible ? 'Shown' : 'Hidden'}</span>
-                    </button>
+                    <div className="public-cell">
+                      <button
+                        type="button"
+                        className={`public-toggle${unit.publicVisible ? ' is-public' : ''}${!unit.publicVisible && unit.publishRequestedAt ? ' is-pending' : ''}`}
+                        onClick={() => togglePublicVisible(unit.id)}
+                        aria-pressed={unit.publicVisible}
+                        title={
+                          unit.publicVisible
+                            ? 'Visible to public — click to hide'
+                            : unit.publishRequestedAt
+                              ? `Publish requested by ${unit.publishRequestedBy ?? 'team'} — awaiting approval`
+                              : canApprove
+                                ? 'Hidden from public — click to publish'
+                                : 'Hidden from public — click to request approval'
+                        }
+                      >
+                        {unit.publicVisible ? (
+                          <Eye size={15} />
+                        ) : unit.publishRequestedAt ? (
+                          <span className="pending-dot" aria-hidden="true" />
+                        ) : (
+                          <EyeOff size={15} />
+                        )}
+                        <span>
+                          {unit.publicVisible ? 'Shown' : unit.publishRequestedAt ? 'Pending' : 'Hidden'}
+                        </span>
+                      </button>
+                      {!unit.publicVisible && unit.publishRequestedAt && canApprove && (
+                        <span className="publish-actions">
+                          <button
+                            type="button"
+                            className="btn btn--gold btn--tiny approve-publish"
+                            onClick={() => approvePublish(unit.id)}
+                            title={`Approve publishing (requested by ${unit.publishRequestedBy ?? 'team'})`}
+                          >
+                            <Check size={12} /> Approve
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--tiny decline-publish"
+                            onClick={() => rejectPublish(unit.id)}
+                            title="Decline publishing"
+                          >
+                            Decline
+                          </button>
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="buyer-cell">{unit.buyer || <span className="muted">—</span>}</td>
                   <td>

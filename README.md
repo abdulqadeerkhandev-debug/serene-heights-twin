@@ -1,89 +1,120 @@
-# Serene Heights Lahore — Interactive 3D Sales Gallery (Prototype)
+# Serene Heights Lahore — Interactive 3D Sales Gallery
 
-A runnable MVP for a subscription / white-label property-sales showroom: an interactive 3D tower for **Serene Heights, Gulberg Main Boulevard, Lahore**, with a clickable floor stack, unit availability, and a team-only inventory workspace with public/internal status control.
+A working, demo-ready sales showroom for **Serene Heights, 5 Main Boulevard, Gulberg III, Lahore** (Fatir Developers · DM Consortium). Buyers explore a true-to-scale 3D tower and its real Gulberg surroundings; the sales team manages units, leads and publication from the same URL.
 
-Built with React + TypeScript + Vite, Three.js via @react-three/fiber and @react-three/drei, Zustand (persisted locally), and lucide-react. Everything runs locally with no backend or API keys.
+**Live:** <https://abdulqadeerkhandev-debug.github.io/serene-heights-twin/>
+**Repo:** <https://github.com/abdulqadeerkhandev-debug/serene-heights-twin>
+
+Every push to `main` rebuilds and republishes the site — all viewers get the new version automatically.
+
+---
+
+## What's inside
+
+| Area | What it does |
+| --- | --- |
+| **3D explorer** | 24-level tower modelled to the sanctioned drawings (94′ × 256′ hall), hover/click floors and units, real Gulberg context (380 OSM footprints, Main Boulevard → Liberty → Kalma Chowk, 11 labelled landmark towers), animated traffic |
+| **2D plan view** | Grayscale sanctioned sheets per level with clickable per-unit hotspots: area, dimensions and availability — the "shop square feet" view buyers ask for |
+| **Unit detail** | Code, type, area, printed dimensions, floor, indicative price basis, enquiry CTA |
+| **Client vs Team** | Public “Status on request” for hidden units; five team roles (Sales, Floor, HOD, Director, CEO) with an HOD+ approval step before a hidden status goes public |
+| **Inventory workspace** | Editable unit table, visibility toggles, reset demo |
+| **Lead capture + CRM workspace** | Enquiry forms → pipeline stages → sync log (demo connector until a real CRM is supplied) |
+| **Site layer** | Construction-progress timeline per level and camera slots (demo feeds) |
+| **Ask Nexora** | Evidence-first assistant on the project knowledge pack, bridged to the user's Nexora Intelligence instance |
+| **Admin & settings** | Feature switches, branding/accent, Nexora endpoint, camera sources, export `tenant.json` |
+| **Plug-and-play** | Rebrand and re-feature another project from `public/tenant.json` or `?tenant=<id>` |
 
 ## Run it
 
 ```bash
-cd serene-heights-twin
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # type-check + production bundle in dist/
-npm run preview    # serve the production build
-npm run lint       # oxlint
+npm run dev       # http://localhost:5173
+npm run build     # type-check + production bundle in dist/
+npm run preview   # serve the production build at :4173
+npm run lint      # oxlint
 ```
+
+No backend, no API keys, no environment variables.
 
 ## Demo walkthrough
 
-1. **Explore 3D** — drag to orbit, scroll to zoom, click any floor on the tower (or pick one from the Levels rail / mobile Level dropdown). The camera flies to that level, isolates it, and shows a floor tag.
-2. **Inspect a floor** — the right panel shows the floor description, schematic plan and unit cards. Click a unit on the plan or in the list to see its type, area, price, status and an enquiry link.
-3. **Team mode** — click **Team** (top right) and enter demo PIN **`2468`**. You can now:
-   - change a unit's status (Available / Reserved / Sold),
-   - choose whether the public sees the real status or “Status on request”,
-   - add a buyer / hold name and an internal note,
-   - open **Inventory** for a filterable, editable spreadsheet-style view of every unit and jump to a unit on the 3D model.
-4. **Public mode** — click **Public**. Hidden units show “Status on request” to visitors; the real status is still visible in Team mode. (Try unit **2104** on 21F, which starts hidden.)
-5. **Front elevation / Reset view** — bottom-left toolbar buttons.
-6. **Project / Amenities / Investment** — marketing pages built from the official website content.
-7. Changes persist in this browser under `localStorage` key `serene-heights-demo-v1`. Use **Inventory → Reset demo** to restore the seed data.
+1. **Explore 3D** — drag to orbit, scroll to zoom; click a floor on the tower or in the Levels rail. Hover for floor IDs.
+2. **Inspect a level** — the right rail shows the level, unit cards and a compact sanctioned-plan preview.
+3. **2D plan** — use the **3D tower / 2D plan** switch at the bottom; click hotspots to read each unit's area and dimensions on the drawing.
+4. **Team mode** — **Team** (top right) → PIN **`2468`**. Edit a status, hide a unit, then switch to **Client** to see “Status on request”.
+5. **Publishing approval** — as Sales, publishing a hidden unit raises a pending request; HOD/Director/CEO approve it.
+6. **Workspace** — open the CRM workspace, submit an enquiry, watch it appear as a lead and move stages.
+7. **Admin** — Team mode → **Admin**: flip Nexora or cameras off/on, change the accent, set the Nexora URL, edit camera sources, then **Export tenant.json**.
+8. **Reset** — Inventory → **Reset demo** restores the seed.
 
-> The PIN, buyer names, notes and statuses are demo-only. There is no real authentication or database yet.
+Team PIN `2468` and all buyer names/notes are demo-only; there is no real authentication yet.
 
-## What is official vs. provisional
+## Roles
 
-| Area | Source | Status |
+| Role | Clearance | Notes |
 | --- | --- | --- |
-| Project narrative, programme, spaces, amenities, investment points, contact details | Official website pages listed below | **Official public content**, reproduced for the prototype |
-| Logos, renders, icons, location map | `sereneheightslahore.com` (saved under `public/assets/`) | **Official public assets** — confirm permission before a public launch |
-| Tower massing, materials and rooftop | Procedurally modelled in `src/three/Tower.tsx` | **Illustrative 3D**, not survey-accurate or from sanctioned drawings |
-| Lower Ground = completed | Client instruction (not stated on the public website) | **Confirmed by client** |
-| 23 physical levels + roof (LG, G, 1F–5F, 6F–10F parking, 11F–17F office, 18F–19F co-working, 20F–21F hotel, RF) | Stacked from the public programme lists | **Provisional** — the site brands the project “21-storey”, which conflicts with the listed floor counts |
-| Hotel apartment units on 20F–21F | Unit sizes 428 / 532 / 612 / 659 sq ft found publicly; indicative rate PKR 55,000/sq ft | **Sample inventory** — unit numbers, statuses, buyer/hold names are demo |
-| Office units on 11F–17F | 8 units per floor, sample areas | **Sample inventory** — no prices (shown “On request”) |
-| Commercial, parking, co-working | No public unit sheet | **Awaiting developer drawings/inventory** — no units are invented for these floors |
+| Client (public) | public | Real statuses only for published units; no buyer/notes/workspace |
+| Sales Executive | team | Leads + inventory edits; publishing needs approval |
+| Floor In-charge | team | + progress/camera edits |
+| HOD · Sales | team | + publishing approval, Admin |
+| Director / CEO | executive | Full control |
 
-The UI always shows “Demo inventory” / “Schematic only” chips and a provisional-data notice so the prototype is never mistaken for an authorised sales sheet.
+Full detail: [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md).
 
-## Data sources
+## Official vs provisional data
 
-- Project: <https://www.sereneheightslahore.com/lahore/the-project>
-- Amenities: <https://www.sereneheightslahore.com/lahore/amenities>
-- Investment: <https://www.sereneheightslahore.com/lahore/invest>
-- Overview: <https://www.sereneheightslahore.com/lahore> · Contact: <https://www.sereneheightslahore.com/lahore/contact>
+- **From the sanctioned drawing set** (`public/assets/docs/SH-Lahore-Floor-Plan.pdf`, 15 sheets): 24 levels — L01–L07 shops (78 units), L08–L17 parking decks (10), L18–L23 residences (68), L24 roof (helipad, generators, tanks). Unit codes, areas and dimensions come from the drawings.
+- **Level 01** is the only level marked handed over; all other status is provisional.
+- **Prices are indicative benchmarks only.** No developer price exists for any drawn unit; the UI marks everything “demo” / “on request” / “indicative”.
+- **June 2026 catalogue programme** (21 levels: LG+6, parking, offices, hotel, penthouses) is kept and shown beside the drawings (`CATALOGUE_PROGRAMME`) rather than silently reconciled — the storey count, areas and use mix are still to be confirmed in writing.
+- **Gulberg context** is baked from OpenStreetMap: © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/); heights are indicative.
 
-Contacts shown in the app: corporate sales `0304-1111106`, hotel apartments / co-working `0321-4979446`, `info@sereneheightslahore.com`.
+## Still needed from the developer
 
-## What is still needed from the developer
+1. Written reconciliation of the storey count and use mix (catalogue 21 vs drawings 24 vs portals/artwork).
+2. Net/gross areas and which floors are commercial vs office/hotel.
+3. Final inventory sheet: statuses, prices, payment plans, launch date.
+4. Level 01 fit-out and handover document.
+5. Real CRM name/API access and live camera stream URLs.
+6. Permission for renders, logo and confidential data.
 
-1. Sanctioned architectural drawings, elevations and section (for a model that matches the real building).
-2. Unit-by-unit floor plans with net/gross areas, unit numbers and orientations.
-3. Inventory sheet: status, buyer/hold reference, prices, payment plans, launch date.
-4. Lower Ground fit-out / handover document and commercial inventory.
-5. Confirmation of the final floor count and naming, and written permission to use renders, logos and project data publicly.
+## Documentation
+
+| Doc | Covers |
+| --- | --- |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | GitHub Pages deploy, hosting elsewhere, what lives where |
+| [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md) | Roles, capabilities, public vs internal fields, approval flow |
+| [docs/ADMIN-CONTROL.md](docs/ADMIN-CONTROL.md) | Admin panel, feature switches, overrides vs permanent config |
+| [docs/PLUG-AND-PLAY.md](docs/PLUG-AND-PLAY.md) | Tenant JSON reference, second project, white-label checklist |
+| [docs/NEXORA-INTEGRATION.md](docs/NEXORA-INTEGRATION.md) | Ask Nexora, endpoint config, event bridge, next steps |
+| [docs/CRM-INTEGRATION-ANALYSIS.md](docs/CRM-INTEGRATION-ANALYSIS.md) | Current demo sync, real integration options, security |
+| [docs/COMPETITIVE-PITCH-ANALYSIS.md](docs/COMPETITIVE-PITCH-ANALYSIS.md) | Market, competitors, demo script, objections |
+| [docs/GULBERG-CONTEXT.md](docs/GULBERG-CONTEXT.md) | How the real-city 3D context is built and re-baked |
 
 ## Project structure
 
 ```
-public/assets/            Official images, logos, icons and location map
-src/data/project.ts       Floors, unit seed inventory, amenities, investment points, sources
-src/store/useProjectStore.ts  Zustand store: selection, camera goals, team mode, inventory edits (persisted)
-src/three/Tower.tsx       Procedural tower: per-zone geometry, fade/ghost context, hitboxes, floor tag
-src/three/Scene.tsx       Canvas, camera rig (overview / front / floor focus), city context, lighting
-src/components/           Header, ExplorerPanels (rails, floor/unit detail, toolbar), FloorPlate (SVG),
-                          PinModal, InventoryModal, ContentPages
-src/App.tsx               App shell and tab routing
-src/App.css, index.css    Design system, responsive layout, modals
+public/assets/plans/        24 sanctioned plan PNGs (level-01 … level-24)
+public/assets/docs/         Source plan + catalogue PDFs
+public/tenant.json          Deployed site config (brand, features, cameras)
+public/tenants/             Extra configs, opened with ?tenant=<id>
+scripts/fetch-osm.mjs       Re-bakes the Gulberg context from OSM
+src/data/plans.ts           24-level inventory from the drawings (codes, areas, dims, hotspots)
+src/data/project.ts         PROJECT, FLOORS, units, zones, spaces, sources
+src/data/roles.ts           Roles and capabilities
+src/data/gulbergMap.ts      Baked OSM context
+src/data/crm.ts             Connectors, seed leads
+src/three/Scene.tsx         Canvas, camera rig, site context
+src/three/Tower.tsx         True-scale tower geometry per level/unit
+src/three/GulbergContext.tsx Real-city massing, roads, labels
+src/components/             Header, rails, PlanViewer, Inventory, CRM, Admin, Nexora, pages
+src/lib/tenant.ts           Tenant config + overrides (useTenant)
+src/store/useProjectStore.ts Persisted state (v5)
 ```
 
-## Demo limitations / suggested next step for the pitch
+## Credits & attribution
 
-This prototype is front-end only so it can be shown immediately. For a paid pilot:
-
-- Move inventory to a database with a real admin login and roles (CEO, sales manager, agent, public).
-- Import the developer's real inventory sheet (CSV) and floor plates; replace sample units.
-- Upload sanctioned drawings and align the 3D model (or add a 2D plan viewer per floor).
-- Capture enquiries as leads (CRM / WhatsApp / email) with source tracking.
-- Replace the procedural surroundings with licensed / streamed context only if required.
-- White-label theming (logo, colours, domain) and per-project subscriptions.
+- Project information and public imagery: <https://www.sereneheightslahore.com>
+- Map context: © OpenStreetMap contributors, ODbL 1.0
+- Fonts: Cormorant Garamond, Manrope (Fontsource, SIL OFL)
+- Icons: lucide

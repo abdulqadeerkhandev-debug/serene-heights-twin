@@ -11,12 +11,16 @@ import {
 } from 'lucide-react'
 import {
   AMENITIES,
+  APPROVAL_FACTS,
+  CATALOGUE_PROGRAMME,
   DATA_SOURCES,
   INVESTMENT_POINTS,
+  PAYMENT_PLANS,
   PROJECT,
   SPACES,
 } from '../data/project'
 import { asset } from '../lib/assets'
+import { PublicProgressTimeline } from './SiteTab'
 import type { AppTab } from './Header'
 
 interface ContentPageProps {
@@ -63,10 +67,10 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
           <h1>A new standard of urban living.</h1>
           <p>{PROJECT.summary}</p>
           <div className="hero-tags">
-            <span>LDA approved</span>
-            <span>21-storey claim · 24-storey catalogue</span>
-            <span>Mixed-use</span>
-            <span>Lower Ground complete</span>
+            <span>Sanctioned drawings · 24 levels</span>
+            <span>78 shops · 10 parking decks · 68 residences</span>
+            <span>LDA approved · EPA SOPs</span>
+            <span>Level 01 handed over</span>
           </div>
         </div>
       </section>
@@ -115,6 +119,26 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
         </div>
       </section>
 
+      <section className="content-section catalogue-note">
+        <div className="section-intro">
+          <div>
+            <p className="eyebrow eyebrow--gold">{CATALOGUE_PROGRAMME.eyebrow}</p>
+            <h2>{CATALOGUE_PROGRAMME.title}</h2>
+          </div>
+          <p>{CATALOGUE_PROGRAMME.text}</p>
+        </div>
+        <div className="programme-grid">
+          {CATALOGUE_PROGRAMME.rows.map((row) => (
+            <div className="programme-card" key={row.label}>
+              <span>{row.label}</span>
+              <strong>{row.value}</strong>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <PublicProgressTimeline />
+
       <section className="content-section data-status-section">
         <div className="data-status-copy">
           <p className="eyebrow eyebrow--gold">Build status</p>
@@ -126,10 +150,11 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
                 <Check size={15} /> Loaded from official &amp; partner sources
               </h3>
               <ul>
-                <li>Project overview, programme and location (official website)</li>
-                <li>Commercial, office, co-working and hotel descriptions and amenities</li>
-                <li>Partner price guidance: offices 534–2,528 sq ft at PKR 45,000/sq ft; hotel apartments 428–659 sq ft at PKR 55,000/sq ft</li>
-                <li>Indicative payment plan: 25% down, 48 monthly instalments, 15% on possession</li>
+                <li>Sanctioned drawing set (15 sheets, levels 01–24): 78 shops and showrooms on levels 01–07, ten 19,780 sq ft parking decks on levels 08–17, 68 residences on levels 18–23, roof plant and helipad on level 24</li>
+                <li>Unit codes, areas and dimensions transcribed from the sheets — e.g. 1801 at 43′ × 58′-10″, 2001–2006 at 2,251–3,737.5 sq ft</li>
+                <li>June 2026 catalogue configuration kept alongside: LG+6 commercial, 5 parking, 5 office, 2 hotel, 2 duplex penthouses (21 levels)</li>
+                <li>Services &amp; amenities: EV charging, destination-control lifts, business centre, conference halls, gym, rooftop helipad, in-house management</li>
+                <li>Site-board evidence: LDA/TP/32 dated 28 Apr 2026, EPA SOPs; Architects House (architect), Niazi Design Systems (structure)</li>
               </ul>
             </div>
             <div>
@@ -137,10 +162,10 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
                 <Clock size={15} /> Waiting for the developer
               </h3>
               <ul>
-                <li>Sanctioned drawings confirming the final storey count (official site 21 vs partner catalogue 24)</li>
-                <li>Unit-by-unit floor plans with net / gross areas and orientation</li>
-                <li>Inventory sheet: unit numbers, prices, payment plans and live status</li>
-                <li>Lower Ground fit-out, handover document and CRM API access</li>
+                <li>A written reconciliation of the storey count (21 in the catalogue, 24 in the drawings, 23 in broker artwork) and delivery (48 months catalogue vs 36 months website)</li>
+                <li>Net / gross areas, orientation and which floors are commercial versus office or hotel — the drawings show shops and residences only</li>
+                <li>Sales inventory sheet: live status, final prices, payment plans and a price list for every unit</li>
+                <li>Level 01 fit-out &amp; handover document, CRM API access and live site-camera URLs</li>
               </ul>
             </div>
           </div>
@@ -160,7 +185,7 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
             <p className="eyebrow eyebrow--gold">Traceable by design</p>
             <h2>Data sources</h2>
           </div>
-          <p>Public claims are linked to the developer’s official website or to named public sales-partner pages. Demo unit statuses are not claims.</p>
+          <p>Public claims are linked to the developer’s official website, the official June 2026 catalogue or named public sales-partner pages. Demo unit statuses are not claims.</p>
         </div>
         <div className="sources-grid">
           {DATA_SOURCES.map((source) => (
@@ -307,8 +332,8 @@ function InvestmentPage({ onExplore }: { onExplore: () => void }) {
           </p>
           <div className="hero-tags">
             <span>Entry from PKR 2 million</span>
-            <span>2-year delivery timeline</span>
-            <span>Flexible payment plans</span>
+            <span>48-month delivery per catalogue</span>
+            <span>25% down · 48 monthly instalments</span>
           </div>
         </div>
       </section>
@@ -319,8 +344,8 @@ function InvestmentPage({ onExplore }: { onExplore: () => void }) {
           <span>Smart-investment entry point</span>
         </div>
         <div>
-          <strong>02 yrs</strong>
-          <span>Stated delivery timeline</span>
+          <strong>48 mo</strong>
+          <span>Delivery per catalogue*</span>
         </div>
         <div>
           <strong>07 mins</strong>
@@ -329,6 +354,55 @@ function InvestmentPage({ onExplore }: { onExplore: () => void }) {
         <div>
           <strong>10 mins</strong>
           <span>To Canal Road</span>
+        </div>
+      </section>
+
+      <section className="content-section">
+        <div className="section-intro">
+          <div>
+            <p className="eyebrow eyebrow--gold">Partner payment guide</p>
+            <h2>520 sq ft boutique apartment — one bedroom.</h2>
+          </div>
+          <p>
+            Figures below come from the broker investment proposal shared with us. The proposal itself flags that its
+            artwork and its summary sheet disagree slightly on totals — treat them as partner guidance, not a quote.
+          </p>
+        </div>
+        {PAYMENT_PLANS.map((plan) => (
+          <div className="programme-grid" aria-label="Payment guide" key={plan.unit}>
+            <div className="programme-card">
+              <span>Unit</span>
+              <strong>{plan.unit}</strong>
+            </div>
+            <div className="programme-card">
+              <span>Total value</span>
+              <strong>{plan.total}</strong>
+            </div>
+            <div className="programme-card">
+              <span>Down payment</span>
+              <strong>{plan.down}</strong>
+            </div>
+            <div className="programme-card">
+              <span>Monthly plan</span>
+              <strong>{plan.monthly}</strong>
+            </div>
+            <div className="programme-card">
+              <span>Marketing perks</span>
+              <strong>{plan.perk}</strong>
+            </div>
+            <div className="programme-card">
+              <span>Delivery</span>
+              <strong>{PROJECT.deliveryTimeline}</strong>
+            </div>
+          </div>
+        ))}
+        <div className="programme-grid" aria-label="Approval and consultant evidence" style={{ marginTop: 14 }}>
+          {APPROVAL_FACTS.map((fact) => (
+            <div className="programme-card" key={fact.label}>
+              <span>{fact.label}</span>
+              <strong>{fact.value}</strong>
+            </div>
+          ))}
         </div>
       </section>
 

@@ -1,0 +1,42 @@
+{
+  "id": "sample-residence",
+  "brandName": "Azure Heights",
+  "productName": "Residences · 3D Sales Gallery",
+  "location": "Clifton · Karachi",
+  "pageTitle": "Azure Heights Karachi · 3D Sales Gallery (sample tenant)",
+  "accent": "#7fc7e6",
+  "logo": "/assets/brand/logo-white.png",
+  "features": {
+    "crm": true,
+    "inventory": true,
+    "cameras": true,
+    "nexora": true,
+    "leads": true
+  },
+  "crm": {
+    "defaultConnector": "hubspot",
+    "label": "Sample tenant · demo connector"
+  },
+  "nexora": {
+    "url": "",
+    "enabled": true
+  },
+  "cameras": [
+    {
+      "id": "cam-site",
+      "name": "Site cam — main gate",
+      "floorId": "l01",
+      "kind": "demo",
+      "note": "Sample tenant camera slot. Paste an HLS, MP4, MJPEG or iframe URL in tenant JSON."
+    },
+    {
+      "id": "cam-tower",
+      "name": "Tower cam — east elevation",
+      "floorId": "l21",
+      "kind": "demo",
+      "note": "Sample tenant camera slot."
+    }
+  ],
+  "demoMode": true,
+  "dataOwnershipNote": "Sample tenant preview. Branding, colours, feature flags, cameras and CRM connector come from public/tenants/sample-residence.json; building data is still the Serene Heights demo pack until replaced."
+}
