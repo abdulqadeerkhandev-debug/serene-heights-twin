@@ -16,17 +16,17 @@ export interface MapBuilding { n: string; h: number; a: number; x: [number, numb
 export interface MapRoad { c: 1 | 2 | 3 | 4; n: string; p: Array<[number, number]> }
 
 export const MAP_LANDMARKS: Array<{ n: string; h: number; x: number; z: number; note?: string }> = [
-  { n: "Pace Mall", h: 72, x: -870, z: 457, note: "Pace Shopping Mall — up the boulevard to the north-east" },
-  { n: "Askari Corporate Tower", h: 70, x: -608, z: 178, note: "Askari Corporate Tower — 20 storeys west along the boulevard" },
-  { n: "Hafeez Centre", h: 58, x: -949, z: 483, note: "Hafeez Centre — the electronics market landmark to the south-west" },
-  { n: "Century Tower", h: 56, x: 626, z: 157, note: "Century Tower — east towards Liberty" },
-  { n: "Al Hafeez Heights", h: 54, x: -968, z: 244, note: "Al Hafeez Heights — mixed-use tower" },
-  { n: "Hassan Tower", h: 46, x: -844, z: 490, note: "Hassan Tower — boulevard frontage" },
-  { n: "Ahad Tower", h: 44, x: 747, z: 193, note: "Ahad Tower — near Hussain Chowk" },
-  { n: "I.T. Tower", h: 42, x: -793, z: 577, note: "I.T. Tower — Gulberg business cluster" },
-  { n: "Liberty Plaza", h: 38, x: -813, z: -257, note: "Liberty Plaza — Liberty Market" },
-  { n: "Mall of Gulberg", h: 32, x: -878, z: 318, note: "Mall of Gulberg" },
-  { n: "Main Pavillion", h: 22, x: -5, z: 704, note: "Main Pavillion — south of the site" },
+  { n: "Pace Mall", h: 72, x: -870, z: 457, note: "shopping mall · 1.0 km from the site" },
+  { n: "Askari Corporate Tower", h: 70, x: -608, z: 178, note: "office tower · 630 m from the site" },
+  { n: "Hafeez Centre", h: 58, x: -949, z: 483, note: "electronics market · 1.1 km from the site" },
+  { n: "Century Tower", h: 56, x: 626, z: 157, note: "office tower · 650 m from the site" },
+  { n: "Al Hafeez Heights", h: 54, x: -968, z: 244, note: "mixed-use tower · 1.0 km from the site" },
+  { n: "Hassan Tower", h: 46, x: -844, z: 490, note: "office tower · 1.0 km from the site" },
+  { n: "Ahad Tower", h: 44, x: 747, z: 193, note: "office tower · 770 m from the site" },
+  { n: "I.T. Tower", h: 42, x: -793, z: 577, note: "office tower · 1.0 km from the site" },
+  { n: "Liberty Plaza", h: 38, x: -813, z: -257, note: "Liberty Market · 850 m from the site" },
+  { n: "Mall of Gulberg", h: 32, x: -878, z: 318, note: "shopping mall · 930 m from the site" },
+  { n: "Main Pavillion", h: 22, x: -5, z: 704, note: "mixed-use building · 700 m from the site" },
 ]
 
 export const MAP_BUILDINGS: MapBuilding[] = [
