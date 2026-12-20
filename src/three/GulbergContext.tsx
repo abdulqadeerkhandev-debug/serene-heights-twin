@@ -237,11 +237,29 @@ export function GulbergContext() {
     [],
   )
 
-  const roadLabels = useMemo(
-    () =>
-      MAP_ROAD_LABELS.filter((label) => Math.hypot(label.x, label.z) < 820).slice(0, 7),
-    [],
-  )
+  // Only the roads a buyer would name when describing the address: the
+  // boulevard itself, the Liberty and Kalma Chowk ends of it, and the cross
+  // streets that link them. Unnamed service lanes and route numbers would
+  // just clutter the frame.
+  const roadLabels = useMemo(() => {
+    const WANTED = [
+      'Main Boulevard Gulberg',
+      'Liberty Roundabout',
+      'Kalma Chowk',
+      'Kalma Chowk Flyover',
+      'Gaddafi Stadium Roundabout',
+      'MM Alam Road',
+      'Hussain Chowk',
+      'Shahrah-e-Hazrat Imam Hussain',
+      'Hali Road',
+      'فیروزپور روڈ',
+    ]
+    const byName = new Map(MAP_ROAD_LABELS.map((label) => [label.n, label]))
+    return WANTED.map((name) => byName.get(name)).filter(
+      (label): label is (typeof MAP_ROAD_LABELS)[number] =>
+        Boolean(label) && Math.hypot(label!.x, label!.z) < 1400,
+    )
+  }, [])
 
   return (
     <group>

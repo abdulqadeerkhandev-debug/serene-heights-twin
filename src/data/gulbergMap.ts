@@ -17,7 +17,7 @@ export interface MapRoad { c: 1 | 2 | 3 | 4; n: string; p: Array<[number, number
 
 export const MAP_LANDMARKS: Array<{ n: string; h: number; x: number; z: number; note?: string }> = [
   { n: "Pace Mall", h: 72, x: -870, z: 457, note: "Pace Shopping Mall — up the boulevard to the north-east" },
-  { n: "ASKARI CORPORATE TOWER", h: 70, x: -608, z: 178, note: "Askari Corporate Tower — 20 storeys west along the boulevard" },
+  { n: "Askari Corporate Tower", h: 70, x: -608, z: 178, note: "Askari Corporate Tower — 20 storeys west along the boulevard" },
   { n: "Hafeez Centre", h: 58, x: -949, z: 483, note: "Hafeez Centre — the electronics market landmark to the south-west" },
   { n: "Century Tower", h: 56, x: 626, z: 157, note: "Century Tower — east towards Liberty" },
   { n: "Al Hafeez Heights", h: 54, x: -968, z: 244, note: "Al Hafeez Heights — mixed-use tower" },
