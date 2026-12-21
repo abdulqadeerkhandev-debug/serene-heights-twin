@@ -88,7 +88,7 @@ Full detail: [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md).
 | [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md) | Roles, capabilities, public vs internal fields, approval flow |
 | [docs/ADMIN-CONTROL.md](docs/ADMIN-CONTROL.md) | Admin panel, feature switches, overrides vs permanent config |
 | [docs/PLUG-AND-PLAY.md](docs/PLUG-AND-PLAY.md) | Tenant JSON reference, second project, white-label checklist |
-| [docs/NEXORA-INTEGRATION.md](docs/NEXORA-INTEGRATION.md) | Ask Nexora, endpoint config, event bridge, next steps |
+| [docs/NEXORA-INTEGRATION.md](docs/NEXORA-INTEGRATION.md) | Ask Nexora: question routing (LG, named levels, zone stock), answer assembly, endpoint config, event bridge, next steps |
 | [docs/CRM-INTEGRATION-ANALYSIS.md](docs/CRM-INTEGRATION-ANALYSIS.md) | Current demo sync, real integration options, security |
 | [docs/COMPETITIVE-PITCH-ANALYSIS.md](docs/COMPETITIVE-PITCH-ANALYSIS.md) | Market, competitors, demo script, objections |
 | [docs/GULBERG-CONTEXT.md](docs/GULBERG-CONTEXT.md) | How the real-city 3D context is built and re-baked |

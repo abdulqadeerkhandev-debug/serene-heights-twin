@@ -1,4 +1,4 @@
-import { FLOORS, PROJECT, STATUS_META, ZONES, type Unit, type ZoneId } from '../data/project'
+import { AMENITIES, FLOORS, INVESTMENT_POINTS, PAYMENT_PLANS, PROJECT, STATUS_META, ZONES, type Unit, type ZoneId } from '../data/project'
 import { LEAD_STATUS_META, connectorLabel, type Lead, type SyncEvent } from '../data/crm'
 import { STAGE_META, type FloorProgress, type SiteUpdate } from '../data/site'
 import { roleClearance, type TeamRole } from '../data/roles'
@@ -52,6 +52,8 @@ export interface NexoraSceneAction {
   zone: ZoneId
   availableOnly: boolean
   label: string
+  /** Levels to light; omitted means every level holding stock for the zone. */
+  floorIds?: string[]
 }
 
 export interface NexoraAnswer {
@@ -255,7 +257,7 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
     `# ${PROJECT.name} ${PROJECT.city} — Twin Knowledge Pack`,
     `_Tenant: ${tenant.id} · generated ${new Date(generatedAt).toISOString()} by the 3D Sales Gallery._\n`,
     section('Project facts', 'public', [
-      `- ${PROJECT.name} ${PROJECT.city} — ${PROJECT.kicker}. Tagline: ${PROJECT.tagline}.`,
+      `- ${PROJECT.name} ${PROJECT.city} — ${PROJECT.kicker}. Tagline: ${PROJECT.tagline.replace(/\.+$/, '')}.`,
       `- ${PROJECT.summary}`,
       `- Delivery timeline: ${PROJECT.deliveryTimeline}.`,
       `- Contact: ${PROJECT.contact.corporate} (corporate), ${PROJECT.contact.sales} (sales), ${PROJECT.contact.apartments} (apartments), ${PROJECT.contact.email}. Address: ${PROJECT.contact.address}.`,
@@ -307,6 +309,31 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
       ...hiddenUnits.map((unit) => `- Withheld from public view: ${unit.code} (${unit.floorLabel}) — ${unit.note ?? 'status shown as on request publicly.'}`),
     ]),
     section('Sales pipeline summary', 'team', pipelineSummary),
+    section('Parking and vehicle access', 'public', [
+      '- Ten parking decks, L08–L17, on the same 94′ × 256′ hall (19,780 sq ft each), with three lifts, a full ramp loop and driveways down to 18′ width.',
+      '- The catalogue describes five dedicated parking floors instead. The drawings (ten decks) are what this twin models; the difference is part of the open reconciliation list.',
+      '- Parking bays are allocated with the units they serve — they are not sold as separate inventory. Confirm allocation with the sales desk.',
+    ]),
+    section('Services, amenities and facilities', 'public', [
+      'Source: the developer’s website and printed catalogue. These are the planned facilities, not a handover certificate — the drawings do not schedule every one of them.',
+      ...AMENITIES.map((amenity) => `- ${amenity.title}: ${amenity.items.join('; ')}.`),
+    ]),
+    section('Delivery timeline and milestones', 'public', [
+      `- Delivery: ${PROJECT.deliveryTimeline}.`,
+      '- The two figures are not reconciled: the printed June 2026 catalogue says 48 months, the website and some partner listings say 36 months. Ask for the written commitment in the sale agreement before quoting a date to a buyer.',
+      '- Level 01 is the only level confirmed handed over. Every other level is under construction or provisional.',
+    ]),
+    section('Payment plans (indicative)', 'public', [
+      'Indicative material from the catalogue and the developer’s marketing. No payment plan has been confirmed for any drawn unit.',
+      ...PAYMENT_PLANS.map(
+        (plan) =>
+          `- ${plan.unit} — ${plan.total}. ${plan.down}. ${plan.monthly}. ${plan.perk}`,
+      ),
+    ]),
+    section('Investment claims (marketing)', 'public', [
+      'The developer’s marketing case, reproduced as claims rather than guarantees. Nothing here is a projection this gallery can verify.',
+      ...INVESTMENT_POINTS.map((point) => `- ${point.title}: ${point.text}`),
+    ]),
     section('Construction progress updates', 'public', [
       'Level 01 is the only level confirmed handed over. Other percentages are demo placeholders unless a live camera/site report has replaced them.',
       ...publicProgress,
@@ -341,12 +368,58 @@ const STOPWORDS = new Set([
   'show', 'list', 'any', 'all', 'into', 'our', 'its', 'been', 'being', 'not', 'but', 'per',
 ])
 
+/** Short but meaningful terms that must not be dropped by the length filter. */
+const SHORT_TERMS = new Set(['lg'])
+
+/**
+ * Words the pack does not literally contain but which mean the same thing to a
+ * reader. Without this, "where is it located?" tokenises to `located`, matches
+ * nothing, and gets the "I could not find that" answer even though the address
+ * is right there in the project facts.
+ */
+const SYNONYMS: Record<string, string[]> = {
+  delivered: ['delivery', 'timeline'],
+  deliver: ['delivery', 'timeline'],
+  delivery: ['timeline'],
+  handover: ['delivery', 'timeline', 'handed'],
+  completion: ['delivery', 'timeline', 'progress'],
+  pending: ['open', 'questions', 'reconciliation'],
+  outstanding: ['pending', 'open', 'questions'],
+  missing: ['pending', 'open', 'questions'],
+  located: ['address', 'location'],
+  location: ['address', 'located'],
+  situated: ['address', 'location'],
+  address: ['location'],
+  cost: ['price', 'pricing'],
+  costs: ['price', 'pricing'],
+  rate: ['price', 'pricing'],
+  rates: ['price', 'pricing'],
+}
+
+/**
+ * Count whole-word occurrences. Substring matching quietly matched "located"
+ * inside "allocated", which sent "where is it located?" to a parking section
+ * that has nothing to do with the project's address.
+ */
+function countOccurrences(haystack: string, term: string): number {
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // Allow a plural suffix so "configuration" still finds "configurations".
+  const matches = haystack.match(new RegExp(`\\b${escaped}(?:s|es)?\\b`, 'g'))
+  return matches ? matches.length : 0
+}
+
+function expandTerms(terms: string[]): string[] {
+  const out = new Set(terms)
+  for (const term of terms) for (const extra of SYNONYMS[term] ?? []) out.add(extra)
+  return [...out]
+}
+
 function tokenize(text: string): string[] {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .split(/\s+/)
-    .filter((word) => word.length > 2 && !STOPWORDS.has(word))
+    .filter((word) => (word.length > 2 || SHORT_TERMS.has(word)) && !STOPWORDS.has(word))
 }
 
 export function parseKnowledgePack(markdown: string): KnowledgeSection[] {
@@ -364,6 +437,59 @@ export function parseKnowledgePack(markdown: string): KnowledgeSection[] {
   return sections
 }
 
+/** Longest answer assembled from one knowledge section. */
+const ANSWER_BUDGET = 1000
+
+const ANSWER_CLIP_NOTE =
+  'Ask about one level or one topic for the rest — the cited section has the detail.'
+
+/**
+ * Build an answer out of whole lines. Paragraphs are ranked by how many query
+ * terms they contain, then copied line by line (a bullet list line by line, so
+ * a table of levels keeps complete rows) until the budget is reached. Nothing
+ * is cut mid-sentence: when material is left out the answer says so and points
+ * at the cited section instead of trailing off with an ellipsis.
+ */
+function assembleAnswer(paragraphs: string[], terms: string[]): string {
+  if (paragraphs.length === 0) return ''
+  const ranked = paragraphs
+    .map((paragraph) => {
+      const lower = paragraph.toLowerCase()
+      const score = terms.reduce((acc, term) => acc + (countOccurrences(lower, term) > 0 ? 1 : 0), 0)
+      return { paragraph, score }
+    })
+    .sort((a, b) => b.score - a.score)
+
+  // Keep every block that matched a term, and always the best one.
+  const blocks = ranked
+    .filter((entry, index) => index === 0 || entry.score > 0)
+    .map((entry) => entry.paragraph.split('\n').map((line) => line.trim()).filter(Boolean))
+
+  const tokens: string[] = []
+  blocks.forEach((block, index) => {
+    if (index > 0) tokens.push('')
+    tokens.push(...block)
+  })
+
+  const kept: string[] = []
+  let length = 0
+  let clipped = false
+  for (const token of tokens) {
+    const extra = kept.length > 0 ? token.length + 1 : token.length
+    if (length + extra > ANSWER_BUDGET) {
+      clipped = true
+      break
+    }
+    kept.push(token)
+    length += extra
+  }
+  while (kept.length > 0 && kept[kept.length - 1] === '') kept.pop()
+
+  const answer = kept.join('\n')
+  if (!answer) return trimToLimit(ranked[0]?.paragraph ?? '', ANSWER_BUDGET)
+  return clipped ? `${answer}\n\n${ANSWER_CLIP_NOTE}` : answer
+}
+
 /** Cut a long section down to `limit` characters without splitting a word or a bullet. */
 function trimToLimit(text: string, limit: number): string {
   if (text.length <= limit) return text
@@ -379,7 +505,7 @@ export function searchKnowledge(
   question: string,
   role: TeamRole | 'public',
 ): NexoraAnswer {
-  const terms = tokenize(question)
+  const terms = expandTerms(tokenize(question))
   const allowed = clearanceRank(role)
   const sections = parseKnowledgePack(markdown).filter((item) => accessRank(item.access) <= allowed)
   if (sections.length === 0) {
@@ -404,7 +530,7 @@ export function searchKnowledge(
       let score = 0
       for (const term of terms) {
         if (titleTerms.has(term)) score += 3
-        const occurrences = bodyLower.split(term).length - 1
+        const occurrences = countOccurrences(bodyLower, term)
         if (occurrences > 0) score += 1 + Math.min(occurrences, 3) * 0.25
       }
       if (/\b(1904|1903|2003|1803|2001)\b/.test(question.toLowerCase()) && /\b(1904|1903|2003|1803|2001)\b/.test(item.body.toLowerCase())) {
@@ -429,21 +555,7 @@ export function searchKnowledge(
     .split(/\n\s*\n/)
     .map((paragraph) => paragraph.trim())
     .filter(Boolean)
-  const ranked = paragraphs
-    .map((paragraph) => {
-      const lower = paragraph.toLowerCase()
-      const score = terms.reduce((acc, term) => acc + (lower.includes(term) ? 1 : 0), 0)
-      return { paragraph, score }
-    })
-    .sort((a, b) => b.score - a.score)
-  let answer = ''
-  for (const candidate of ranked) {
-    const next = answer ? `${answer}\n${candidate.paragraph}` : candidate.paragraph
-    if (next.length > 640) break
-    answer = next
-    if (ranked.indexOf(candidate) >= 1 && candidate.score === 0) break
-  }
-  if (!answer) answer = trimToLimit(paragraphs[0] ?? '', 640)
+  const answer = assembleAnswer(paragraphs, terms)
 
   return {
     answer,
@@ -510,6 +622,38 @@ function availabilityAnswer(input: KnowledgeInput, zone: ZoneId): NexoraAnswer {
   }
 }
 
+/** A level asked about by code: "L12", "level 12", "floor 12". */
+const LEVEL_REFERENCE = /\b(?:l\s*-?\s*(\d{1,2})|level\s+(\d{1,2})|floor\s+(\d{1,2}))\b/
+
+/**
+ * Level names that unambiguously mean one drawing level. Ordinals ("first
+ * floor") are left out on purpose: they read differently in different markets,
+ * and a wrong level is worse than a general answer.
+ */
+const NAMED_LEVELS: Array<{ pattern: RegExp; level: number }> = [
+  { pattern: /\b(roof|rooftop|roof-top|helipad|terrace)\b/, level: 24 },
+  { pattern: /\b(ground\s*floor|ground\s*level|ground\s*storey|boulevard\s*level)\b/, level: 1 },
+]
+
+function detectLevelCode(question: string): number | null {
+  const match = LEVEL_REFERENCE.exec(question)
+  if (match) {
+    const raw = match[1] ?? match[2] ?? match[3]
+    const value = Number(raw)
+    if (Number.isFinite(value)) return value
+  }
+  for (const entry of NAMED_LEVELS) {
+    if (entry.pattern.test(question)) return entry.level
+  }
+  return null
+}
+
+function asksForStockOrLevel(question: string): boolean {
+  return /\b(how many|how much|count|number|left|remaining|still available|available|unsold|vacant|stock|inventory|shops?|retail|commercial|units?|apartments?|residences?|what is (on|at)|what's (on|at)|tell me about|where is|describe|located|plan|layout|area|size|is there|are there|do you have|does it have|helipad|terrace)\b/.test(
+    question,
+  )
+}
+
 /**
  * LG is the one floor people ask about that the twin deliberately does not
  * draw: it appears in the June 2026 marketing catalogue (21-storey programme)
@@ -518,47 +662,27 @@ function availabilityAnswer(input: KnowledgeInput, zone: ZoneId): NexoraAnswer {
  * in the model.
  */
 function localLgAnswer(question: string): NexoraAnswer | null {
-  const q = question.toLowerCase().replace(/[’']/g, '')
-  // Three ways people ask about what is below the sanctioned levels:
-  // 1. by name — LG / Lower Ground / basement;
-  // 2. "how many shops on LG?" — a stock question about a floor that is not drawn;
-  // 3. level-named stock whose floor code is absent from the drawing set (L24 is roof, not stock).
+  // "L.G." and "L G" mean LG: strip the dots between single letters first.
+  const q = question
+    .toLowerCase()
+    .replace(/[’']/g, '')
+    .replace(/\b([a-z])\s*\.\s*([a-z])\b/g, '$1$2')
   const mentionsLg = /\b(lg|lower\s*ground|lower-ground|basement|b1|b-1)\b/.test(q)
-  const floorCode = /\b(l\s*-?\s*0?([1-9]|1[0-9]|2[0-4]))\b/.exec(q)
-  const codeNumber = floorCode ? Number(floorCode[2]) : null
-  const drawnShop = codeNumber !== null && codeNumber >= 1 && codeNumber <= 7
-  const drawnDeck = codeNumber !== null && codeNumber >= 8 && codeNumber <= 17
-  const drawnResidence = codeNumber !== null && codeNumber >= 18 && codeNumber <= 23
-  const asksStock =
-    /\b(how many|how much|count|number|left|remaining|still available|available|unsold|vacant|stock|inventory|shops?|retail|commercial|units?|apartments?|residences?)\b/.test(q)
-  const unknownDrawnLevel = !mentionsLg && codeNumber !== null && asksStock && !drawnShop && !drawnDeck && !drawnResidence
-  if (!mentionsLg && !unknownDrawnLevel) return null
+  if (!mentionsLg) return null
 
   const shops = FLOORS.filter((floor) => floor.zone === 'shop').map((floor) => floor.code)
-  const label = floorCode ? floorCode[0].toUpperCase().replace(/\s+/g, '') : null
-
-  let drawnTitle: string
-  if (label === 'L24') {
-    drawnTitle =
-      'L24 is the roof on the sanctioned drawings (helipad, plant and terraces) — there is no saleable stock modelled there.'
-  } else if (label) {
-    drawnTitle = `${label} is not a level in the sanctioned drawing set, so there is no stock, area or price to quote for it.`
-  } else {
-    drawnTitle = 'LG (Lower Ground) is not drawn in this twin, so I will not quote shops, areas or prices for it.'
-  }
-
   const asksCommercial = /\b(shop|shops|retail|commercial|outlet|store|showroom)\b/.test(q)
   const asksResidential = /\b(apartment|apartments|residence|residences|flat|flats|penthouse)\b/.test(q)
-  // Only an LG commercial question redirects to the drawn shop stock; a question
-  // about an undrawn level such as L24 gets the plain answer and no reveal.
-  const showShops = mentionsLg && asksCommercial && !asksResidential
+  // Only an LG commercial question redirects to the drawn shop stock; a plain
+  // "where is LG?" gets the answer and no reveal.
+  const showShops = asksCommercial && !asksResidential
 
   return {
     answer:
-      `${drawnTitle}\n` +
-      `- The sanctioned set is 24 levels: ${shops.join(', ')} shops, L08–L17 parking decks, L18–L23 residences, L24 roof. LG is not drawn and no LG floor plan has been issued.\n` +
-      '- LG (Lower Ground) appears only in the June 2026 marketing catalogue, which describes a different, 21-storey programme: LG + G + 1F–5F commercial, 6F–10F parking, 11F–15F corporate offices, 16F–17F hotel apartments, 18F–19F penthouses, roof garden with helipad.\n' +
-      '- The catalogue’s level numbering does not line up with the drawings (portals say 24, artwork 23), so until the developer issues an LG floor plan and a written reconciliation, LG stays catalogue-only and unverified. It is excluded from every count, board and answer on this site.',
+      'LG (Lower Ground) is not drawn in this twin, so I will not quote shops, areas or prices for it.\n' +
+      `- The sanctioned set is 24 levels: ${shops.join(', ')} shops, L08–L17 parking decks, L18–L23 residences, L24 roof. No LG floor plan has been issued.\n` +
+      '- LG appears only in the June 2026 marketing catalogue, which describes a different, 21-storey programme: LG + G + 1F–5F commercial, 6F–10F parking, 11F–15F corporate offices, 16F–17F hotel apartments, 18F–19F penthouses, roof garden with helipad.\n' +
+      '- The catalogue’s numbering does not line up with the drawings (portals say 24, artwork 23), so until the developer issues an LG plan and a written reconciliation, LG stays catalogue-only and unverified. It is excluded from every count, board and answer on this site.',
     citations: [
       { title: 'Which floors exist? What about LG?', access: 'public', score: 9 },
       { title: 'Project facts', access: 'public', score: 6 },
@@ -570,6 +694,143 @@ function localLgAnswer(question: string): NexoraAnswer | null {
     scene: showShops
       ? { kind: 'reveal', zone: 'shop', availableOnly: true, label: 'Shops left · drawn levels only' }
       : undefined,
+  }
+}
+
+/**
+ * A level named by code ("how many shops on L12", "what is on level 24").
+ * Answering that from the zone totals was the other half of the LG bug: a
+ * parking deck and the roof both came back with shop counts.
+ */
+function localLevelAnswer(input: KnowledgeInput, question: string): NexoraAnswer | null {
+  const q = question.toLowerCase().replace(/[’']/g, '').replace(/\b([a-z])\s*\.\s*(\d)/g, '$1$2')
+  if (!asksForStockOrLevel(q)) return null
+  const levelNumber = detectLevelCode(q)
+
+  // A named parking deck with no level code: "how many shops on the parking deck".
+  // Only when the question is really about sellable stock — "is there parking?"
+  // is a facilities question and belongs to the knowledge pack.
+  const asksAboutStock =
+    /\b(how many|how much|count|number|stock|inventory|shops?|retail|commercial|outlets?|stores?|showrooms?|units?|apartments?|residences?|left|remaining|available)\b/.test(q)
+  if (levelNumber === null && asksAboutStock && /\b(parking|car\s*park|car park|decks?|bays?)\b/.test(q)) {
+    // A question about bay counts is not a stock question; the knowledge pack has
+    // the deck configuration and says bays are allocated, so let it answer.
+    if (/\b(spaces?|bays?|capacity|how many cars)\b/.test(q)) return null
+    const decks = FLOORS.filter((item) => item.zone === 'parking').map((item) => item.code)
+    return {
+      answer:
+        `The parking decks (${decks[0]}–${decks[decks.length - 1]}) hold no saleable units, so there are no shops or residences to count on them.\n` +
+        '- Saleable stock sits on L01–L07 (shops) and L18–L23 (residences).\n' +
+        '- Parking bays are allocated with the units they serve; confirm allocation with the sales desk.',
+      citations: [{ title: 'Sanctioned level status', access: 'public', score: 7 }],
+      source: 'local',
+      notice: 'Parking decks have no saleable stock — stock questions are answered on the shop and residence levels.',
+    }
+  }
+  if (levelNumber === null) return null
+
+  const floorId = `l${String(levelNumber).padStart(2, '0')}`
+  const floor = FLOORS.find((item) => item.id === floorId)
+  if (!floor) {
+    return {
+      answer:
+        `L${String(levelNumber).padStart(2, '0')} is not a level in the sanctioned drawing set, so there is no stock, area or price to quote for it.\n` +
+        '- The set runs L01 to L24: L01–L07 shops, L08–L17 parking decks, L18–L23 residences, L24 roof.\n' +
+        '- If you are thinking of a level outside that range, it belongs to a different programme (the June 2026 catalogue, or the developer’s artwork) and is not modelled here.',
+      citations: [{ title: 'Which floors exist? What about LG?', access: 'public', score: 8 }],
+      source: 'local',
+    }
+  }
+
+  if (floor.zone === 'roof') {
+    return {
+      answer:
+        `${floor.code} · ${floor.name} is the roof on the sanctioned drawings — there is no saleable stock modelled there.\n` +
+        `- ${floor.description}\n` +
+        `- Drawn features: ${floor.features.join(' · ')}.`,
+      citations: [{ title: 'Sanctioned level status', access: 'public', score: 7 }],
+      source: 'local',
+      notice: 'The roof carries plant, terraces and the helipad — not shops, offices or residences.',
+    }
+  }
+
+  const teamMode = (input.role ?? 'public') !== 'public'
+  const availability = floorAvailability(floor, input.units, teamMode)
+  const noun = floor.zone === 'shop' ? 'shops' : 'residences'
+
+  if (floor.zone === 'parking' || availability.total === 0) {
+    return {
+      answer:
+        `${floor.code} (${floor.name}) is a parking deck on the sanctioned drawings, not a saleable level.\n` +
+        `- ${floor.description}\n` +
+        'Parking decks carry no unit inventory, so there are no shops, offices or residences to count here. Bays are allocated with the units they serve and confirmed by the sales desk.',
+      citations: [{ title: 'Sanctioned level status', access: 'public', score: 7 }],
+      source: 'local',
+      notice: 'Parking decks have no saleable stock — stock questions are answered on the shop and residence levels.',
+    }
+  }
+
+  // "How many shops on L20?" must not be answered with residence counts: that is
+  // the same failure mode as answering an LG question with shop stock.
+  const asksShops = /\b(shop|shops|retail|commercial|outlet|store|showroom)\b/.test(q)
+  const asksResidences = /\b(apartment|apartments|residence|residences|flat|flats|penthouse)\b/.test(q)
+  if ((asksShops && floor.zone !== 'shop') || (asksResidences && floor.zone !== 'residence')) {
+    const wanted = asksShops ? 'shops' : 'residences'
+    const actual = floor.zone === 'shop' ? 'a shop level' : floor.zone === 'residence' ? 'a residence level' : 'a parking deck'
+    const holds = floor.zone === 'shop' ? 'shops' : 'residences'
+    const levels = FLOORS.filter((item) => item.zone === floor.zone).map((item) => item.code)
+    return {
+      answer:
+        `There are no ${wanted} on ${floor.code} — it is ${actual} (${floor.name}), and it holds ${holds}, not ${wanted}.\n` +
+        `- Levels holding ${holds}: ${levels.join(', ')}.\n` +
+        (asksShops
+          ? '- If you want the shop stock, ask “which levels have shops left” or “how many shops on L04”.'
+          : '- If you want the residence stock, ask “how many residences are left”.'),
+      citations: [{ title: 'Sanctioned level status', access: 'public', score: 7 }],
+      source: 'local',
+      notice: `${floor.code} carries no ${wanted} on the sanctioned drawings.`,
+    }
+  }
+
+  const lines = [
+    `${floor.code} · ${floor.name} — ${availability.available} of ${availability.total} ${noun} ${teamMode ? 'still available' : 'shown as available'}.`,
+  ]
+  if (teamMode) {
+    lines.push(`- ${availability.reserved} reserved · ${availability.sold} sold · ${availability.total} drawn on the level.`)
+  } else if (availability.hidden > 0) {
+    lines.push(`- ${availability.hidden} ${availability.hidden === 1 ? 'unit is' : 'units are'} withheld from public view — “status on request”.`)
+  }
+  if (availability.area > 0) {
+    lines.push(`- Planned saleable area: ${availability.area.toLocaleString('en-US')} sq ft across ${availability.total} units.`)
+  }
+  if (availability.fromPricePkr) {
+    lines.push(
+      `- Indicative entry point: ${availability.fromPricePkr >= 10000000 ? `PKR ${(availability.fromPricePkr / 10000000).toFixed(2)} crore` : `PKR ${(availability.fromPricePkr / 100000).toFixed(1)} lakh`} (benchmark rate, not a developer price).`,
+    )
+  }
+  lines.push(
+    floor.id === 'l01'
+      ? '- Level 01 is the only level confirmed handed over.'
+      : '- Level 01 is the only level confirmed handed over; this level is provisional.',
+  )
+
+  return {
+    answer: lines.join('\n'),
+    citations: [
+      { title: teamMode ? 'Full inventory with real statuses' : 'Public availability', access: teamMode ? 'team' : 'public', score: 9 },
+      { title: 'Sanctioned level status', access: 'public', score: 7 },
+    ],
+    source: 'local',
+    notice: teamMode
+      ? 'Internal count includes every unit drawn on the level, published or not.'
+      : 'Public counts include only units cleared for publication.',
+    scene: {
+      kind: 'reveal',
+      zone: floor.zone,
+      availableOnly: true,
+      label: `${noun === 'shops' ? 'Shops' : 'Residences'} left · ${floor.code}`,
+      floorIds: [floor.id],
+    },
   }
 }
 
@@ -638,6 +899,8 @@ export async function askNexora(
   }
   const lgAnswer = localLgAnswer(question)
   if (lgAnswer) return lgAnswer
+  const levelAnswer = localLevelAnswer({ ...input, role }, question)
+  if (levelAnswer) return levelAnswer
   const direct = localAvailabilityAnswer({ ...input, role }, question)
   if (direct) return direct
   const local = searchKnowledge(pack, question, role)

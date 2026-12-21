@@ -163,7 +163,12 @@ export function NexoraModal({ onClose }: { onClose: () => void }) {
     if (answer.scene?.kind === 'reveal') {
       // Open the building behind the chat: the X-ray and stock board appear at
       // once, so closing the chat lands on the lit tower.
-      revealAvailability({ zone: answer.scene.zone, label: answer.scene.label, availableOnly: answer.scene.availableOnly })
+      revealAvailability({
+        zone: answer.scene.zone,
+        label: answer.scene.label,
+        availableOnly: answer.scene.availableOnly,
+        floorIds: answer.scene.floorIds,
+      })
     }
   }
 
@@ -279,6 +284,7 @@ export function NexoraModal({ onClose }: { onClose: () => void }) {
                               zone: message.scene!.zone,
                               label: message.scene!.label,
                               availableOnly: message.scene!.availableOnly,
+                              floorIds: message.scene!.floorIds,
                             })
                             onClose()
                           }}

@@ -39,6 +39,39 @@ Events sent:
 
 The payload always includes `tenant` (the project id) so a multi-tenant Nexora can route by project.
 
+## How a question is routed (local mode)
+
+With no Nexora URL set, `askNexora()` resolves a question in a fixed order so a keyword match can never quietly answer the wrong thing:
+
+1. **LG / Lower Ground** — asked by name (`LG`, `lower ground`, `basement`, `B1`). Answered plainly: LG is not on the 24-sheet drawing set, it appears only in the June 2026 catalogue (21-storey programme), it is excluded from every count and board, and no LG floor plan has been issued. A commercial question such as *"how many shops on LG"* adds a notice and offers the **drawn** shop stock (L01–L07) instead — it never counts LG.
+2. **A level named by code or clear name** — `L12`, `level 24`, `floor 4`, `roof`, `ground floor`, or the parking decks as a group.
+   - A shop level answers with its shop count, a residence level with its residence count; **team clearance** also shows reserved/sold.
+   - The roof (L24) and the parking decks (L08–L17) answer that they carry no saleable stock.
+   - Asking the wrong zone for a level (*"how many shops on L20"*) says so and lists the levels that do hold that zone — it does not return another zone's totals.
+   - A level code outside L01–L24 answers that it is not in the sanctioned set.
+   - A stock question about a real level carries a **Show me on the tower** scene action for that level only (`floorIds`).
+3. **Zone availability** — *"how many shops are left"*, *"residences available"* — answered by `describeZone()` with the public/team visibility rule, plus a scene reveal.
+4. **Knowledge-pack search** (`searchKnowledge`) — the remaining questions. Tokens keep short terms such as `LG` and `L.G.`; matches are **whole-word** (so `located` no longer matches inside “allocated”) with a plural suffix; a small synonym table maps *located / location / address*, *cost / rate / price*, *delivery / handover / completion* and *pending / outstanding* so ordinary phrasings reach the section that holds the answer.
+
+### Answer assembly
+
+A long section is no longer cut at a fixed character count. `assembleAnswer()` ranks the section's paragraphs by query-term overlap and copies **whole lines** (one bullet per line for tables of levels) until a 1000-character budget is reached. When material is left out the answer ends with *"Ask about one level or one topic for the rest — the cited section has the detail."* rather than an ellipsis mid-sentence.
+
+### Sections the pack carries
+
+| Section | Access |
+| --- | --- |
+| Project facts, sanctioned level status, public availability, shops by floor | public |
+| Parking and vehicle access (drawings vs the catalogue’s five-floor claim) | public |
+| Services, amenities and facilities (website + catalogue, marked as planned) | public |
+| Delivery timeline and milestones (48 vs 36 months, flagged as unreconciled) | public |
+| Payment plans (indicative), investment claims (marketing) | public |
+| Indicative price guidance, open questions for the developer | public |
+| Full inventory, internal shop/residence counts, all progress updates | team |
+| Lead register, CRM sync activity | ceo |
+
+Amenities and investment points are reproduced **as the developer's marketing copy**, with the source stated in the answer; the drawings do not schedule every facility. A question the pack has no section for (e.g. a mosque) still returns the honest *"I could not find that"* reply.
+
 ## Roles and clearance
 
 Nexora answers differently by clearance:
