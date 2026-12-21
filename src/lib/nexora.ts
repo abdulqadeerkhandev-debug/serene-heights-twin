@@ -1,8 +1,9 @@
-import { FLOORS, PROJECT, STATUS_META, ZONES, type Unit } from '../data/project'
+import { FLOORS, PROJECT, STATUS_META, ZONES, type Unit, type ZoneId } from '../data/project'
 import { LEAD_STATUS_META, connectorLabel, type Lead, type SyncEvent } from '../data/crm'
 import { STAGE_META, type FloorProgress, type SiteUpdate } from '../data/site'
 import { roleClearance, type TeamRole } from '../data/roles'
 import { getTenant, nexoraUrl } from './tenant'
+import { describeZone, floorAvailability } from './availability'
 
 /**
  * Bridge between the 3D Sales Gallery and Nexora Intelligence ("the company
@@ -27,6 +28,8 @@ export interface KnowledgeInput {
   siteUpdates: SiteUpdate[]
   floorProgress: Record<string, FloorProgress>
   generatedAt?: number
+  /** Effective clearance of the asker — decides whether hidden units are counted. */
+  role?: TeamRole | 'public'
 }
 
 export type KnowledgeAccess = 'public' | 'team' | 'ceo'
@@ -43,11 +46,20 @@ export interface KnowledgeCitation {
   score: number
 }
 
+/** A UI action an answer can carry: open the building and light the stock. */
+export interface NexoraSceneAction {
+  kind: 'reveal'
+  zone: ZoneId
+  availableOnly: boolean
+  label: string
+}
+
 export interface NexoraAnswer {
   answer: string
   citations: KnowledgeCitation[]
   source: 'nexora' | 'local'
   notice?: string
+  scene?: NexoraSceneAction
 }
 
 export interface NexoraEvent {
@@ -259,6 +271,21 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
       'Only units approved for public display are listed. Units not listed are available on request.',
       ...publicInventoryLines,
     ]),
+    section('Availability by floor (shops)', 'public', [
+      'Counts follow the public visibility rule: a unit is counted only when it is cleared for publication and its status is available. Units withheld from public view are reported as “on request”.',
+      describeZone('shop', input.units, false),
+    ]),
+    section('Availability by floor — internal (shops and residences)', 'team', [
+      'Counts include every drawn unit including those hidden from the public gallery.',
+      describeZone('shop', input.units, true),
+      '',
+      describeZone('residence', input.units, true),
+    ]),
+    section('Which floors exist? What about LG?', 'public', [
+      '- The sanctioned 24-sheet drawing set models Level 01 to Level 24: L01–L07 shops, L08–L17 parking decks, L18–L23 residences, L24 roof.',
+      '- LG (Lower Ground) is **not** on the sanctioned drawings and is not modelled in the 3D tower. It appears only in the June 2026 marketing catalogue, which describes a 21-storey programme with LG+6 commercial floors.',
+      '- Until the developer issues an LG floor plan, the gallery treats LG as unverified catalogue-only and does not draw it.',
+    ]),
     section('Indicative price guidance (not developer prices)', 'public', [
       '- No published price exists for any drawn unit. The gallery shows indicative benchmarks only: shops PKR 62,000 per sq ft; residences PKR 48,000 per sq ft (PKR 52,000 for the larger 20xx units).',
       '- Drawn areas: shops 464–4,772 sq ft; residences 713–3,737.5 sq ft; parking decks have no saleable units.',
@@ -337,6 +364,16 @@ export function parseKnowledgePack(markdown: string): KnowledgeSection[] {
   return sections
 }
 
+/** Cut a long section down to `limit` characters without splitting a word or a bullet. */
+function trimToLimit(text: string, limit: number): string {
+  if (text.length <= limit) return text
+  const slice = text.slice(0, limit)
+  const lineBreak = slice.lastIndexOf('\n')
+  if (lineBreak > limit * 0.5) return `${slice.slice(0, lineBreak).trimEnd()}…`
+  const space = slice.lastIndexOf(' ')
+  return `${(space > 0 ? slice.slice(0, space) : slice).trimEnd()}…`
+}
+
 export function searchKnowledge(
   markdown: string,
   question: string,
@@ -406,7 +443,7 @@ export function searchKnowledge(
     answer = next
     if (ranked.indexOf(candidate) >= 1 && candidate.score === 0) break
   }
-  if (!answer) answer = paragraphs[0]?.slice(0, 640) ?? ''
+  if (!answer) answer = trimToLimit(paragraphs[0] ?? '', 640)
 
   return {
     answer,
@@ -417,6 +454,134 @@ export function searchKnowledge(
     })),
     source: 'local',
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Availability answers + scene actions                                */
+/* ------------------------------------------------------------------ */
+
+function detectAvailabilityIntent(question: string): { zone: ZoneId; availableOnly: boolean } | null {
+  const q = question.toLowerCase()
+  const asksCount =
+    /\b(how many|how much|how\s*many|count|number of|which floors?|what floors?|left|remaining|remain|still available|available|unsold|vacant|stock|inventory|on each floor|per floor|floor[- ]by[- ]floor|floor wise|floor-wise)\b/.test(
+      q,
+    )
+  if (!asksCount) return null
+  // Availability questions only — pricing, area and progress questions go to the pack.
+  if (/\b(price|prices|pricing|rate|rates|cost|costs|payment|instal|area|size|sq|sqft|dimension|progress|handover|approval|crm|lead|pipeline|pending|configuration|lg\b)/.test(q)) {
+    return null
+  }
+  let zone: ZoneId | null = null
+  if (/\b(shop|shops|retail|showroom|showrooms|commercial|outlet|store)\b/.test(q)) zone = 'shop'
+  else if (/\b(apartment|apartments|residence|residences|residential|flat|flats|penthouse|homes?|unit|units)\b/.test(q)) zone = 'residence'
+  else if (/\b(parking|car park|car\s*park|deck|decks|bays?)\b/.test(q)) zone = 'parking'
+  if (!zone) return null
+  const availableOnly = !/\b(all (shops|units|residences|apartments)|full inventory|entire inventory|sold out|sold units|reserved)\b/.test(q)
+  return { zone, availableOnly }
+}
+
+function availabilityAnswer(input: KnowledgeInput, zone: ZoneId): NexoraAnswer {
+  const teamMode = (input.role ?? 'public') !== 'public'
+  const text = describeZone(zone, input.units, teamMode)
+  const note =
+    zone === 'parking'
+      ? 'Parking decks carry no saleable unit inventory on the drawings.'
+      : teamMode
+        ? 'Internal counts include every drawn unit whether or not it is published.'
+        : 'Public counts include only units cleared for publication. Units marked “on request” are not counted as available.'
+  const caveat =
+    '\n\nStatuses are demo data seeded for this preview — only Level 01 is confirmed handed over, so verify live stock with the sales desk before quoting.'
+  const noun = zone === 'shop' ? 'shop' : zone === 'residence' ? 'residence' : zone
+  const availableFloors = FLOORS.filter((floor) => floor.zone === zone && floorAvailability(floor, input.units, teamMode).available > 0).length
+  return {
+    answer: `${text}${caveat}`,
+    citations: [
+      { title: teamMode ? 'Full inventory with real statuses' : 'Public availability', access: teamMode ? 'team' : 'public', score: 9 },
+      { title: 'Sanctioned level status', access: 'public', score: 6 },
+    ],
+    source: 'local',
+    notice: note,
+    scene: {
+      kind: 'reveal',
+      zone,
+      availableOnly: true,
+      label: `${noun === 'shop' ? 'Shops' : noun === 'residence' ? 'Residences' : 'Parking'} left · ${availableFloors} level${availableFloors === 1 ? '' : 's'}`,
+    },
+  }
+}
+
+/**
+ * LG is the one floor people ask about that the twin deliberately does not
+ * draw: it appears in the June 2026 marketing catalogue (21-storey programme)
+ * but not in the sanctioned 24-sheet drawing set. Answer that plainly instead
+ * of letting keyword search return shop counts for a level that does not exist
+ * in the model.
+ */
+function localLgAnswer(question: string): NexoraAnswer | null {
+  const q = question.toLowerCase().replace(/[’']/g, '')
+  // Three ways people ask about what is below the sanctioned levels:
+  // 1. by name — LG / Lower Ground / basement;
+  // 2. "how many shops on LG?" — a stock question about a floor that is not drawn;
+  // 3. level-named stock whose floor code is absent from the drawing set (L24 is roof, not stock).
+  const mentionsLg = /\b(lg|lower\s*ground|lower-ground|basement|b1|b-1)\b/.test(q)
+  const floorCode = /\b(l\s*-?\s*0?([1-9]|1[0-9]|2[0-4]))\b/.exec(q)
+  const codeNumber = floorCode ? Number(floorCode[2]) : null
+  const drawnShop = codeNumber !== null && codeNumber >= 1 && codeNumber <= 7
+  const drawnDeck = codeNumber !== null && codeNumber >= 8 && codeNumber <= 17
+  const drawnResidence = codeNumber !== null && codeNumber >= 18 && codeNumber <= 23
+  const asksStock =
+    /\b(how many|how much|count|number|left|remaining|still available|available|unsold|vacant|stock|inventory|shops?|retail|commercial|units?|apartments?|residences?)\b/.test(q)
+  const unknownDrawnLevel = !mentionsLg && codeNumber !== null && asksStock && !drawnShop && !drawnDeck && !drawnResidence
+  if (!mentionsLg && !unknownDrawnLevel) return null
+
+  const shops = FLOORS.filter((floor) => floor.zone === 'shop').map((floor) => floor.code)
+  const label = floorCode ? floorCode[0].toUpperCase().replace(/\s+/g, '') : null
+
+  let drawnTitle: string
+  if (label === 'L24') {
+    drawnTitle =
+      'L24 is the roof on the sanctioned drawings (helipad, plant and terraces) — there is no saleable stock modelled there.'
+  } else if (label) {
+    drawnTitle = `${label} is not a level in the sanctioned drawing set, so there is no stock, area or price to quote for it.`
+  } else {
+    drawnTitle = 'LG (Lower Ground) is not drawn in this twin, so I will not quote shops, areas or prices for it.'
+  }
+
+  const asksCommercial = /\b(shop|shops|retail|commercial|outlet|store|showroom)\b/.test(q)
+  const asksResidential = /\b(apartment|apartments|residence|residences|flat|flats|penthouse)\b/.test(q)
+  // Only an LG commercial question redirects to the drawn shop stock; a question
+  // about an undrawn level such as L24 gets the plain answer and no reveal.
+  const showShops = mentionsLg && asksCommercial && !asksResidential
+
+  return {
+    answer:
+      `${drawnTitle}\n` +
+      `- The sanctioned set is 24 levels: ${shops.join(', ')} shops, L08–L17 parking decks, L18–L23 residences, L24 roof. LG is not drawn and no LG floor plan has been issued.\n` +
+      '- LG (Lower Ground) appears only in the June 2026 marketing catalogue, which describes a different, 21-storey programme: LG + G + 1F–5F commercial, 6F–10F parking, 11F–15F corporate offices, 16F–17F hotel apartments, 18F–19F penthouses, roof garden with helipad.\n' +
+      '- The catalogue’s level numbering does not line up with the drawings (portals say 24, artwork 23), so until the developer issues an LG floor plan and a written reconciliation, LG stays catalogue-only and unverified. It is excluded from every count, board and answer on this site.',
+    citations: [
+      { title: 'Which floors exist? What about LG?', access: 'public', score: 9 },
+      { title: 'Project facts', access: 'public', score: 6 },
+    ],
+    source: 'local',
+    notice: showShops
+      ? 'LG has no drawn stock — showing the commercial stock that is on the sanctioned drawings instead.'
+      : 'LG appears only in the marketing catalogue, and is excluded from every count, board and answer on this site.',
+    scene: showShops
+      ? { kind: 'reveal', zone: 'shop', availableOnly: true, label: 'Shops left · drawn levels only' }
+      : undefined,
+  }
+}
+
+/** Answer availability questions directly, with a scene action to open the tower. */
+function localAvailabilityAnswer(input: KnowledgeInput, question: string): NexoraAnswer | null {
+  const intent = detectAvailabilityIntent(question)
+  if (!intent) return null
+  if (intent.zone === 'parking') {
+    // Parking decks have no unit stock: answer from the pack instead of inventing counts.
+    return null
+  }
+  return availabilityAnswer(input, intent.zone)
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, ms: number): Promise<Response> {
@@ -471,6 +636,10 @@ export async function askNexora(
       // fall through to the local grounded answer
     }
   }
+  const lgAnswer = localLgAnswer(question)
+  if (lgAnswer) return lgAnswer
+  const direct = localAvailabilityAnswer({ ...input, role }, question)
+  if (direct) return direct
   const local = searchKnowledge(pack, question, role)
   return url
     ? { ...local, notice: 'Nexora is unreachable right now — answered from the local knowledge pack.' }

@@ -7,6 +7,7 @@ import {
   getFloor,
   type Unit,
   type UnitStatus,
+  type ZoneId,
 } from '../data/project'
 import {
   LEAD_STATUS_META,
@@ -33,9 +34,26 @@ import { getTenant } from '../lib/tenant'
 export const DEMO_TEAM_PIN = '2468'
 
 export type { TeamRole } from '../data/roles'
-export type CameraGoal = 'overview' | 'front' | 'floor'
-export type StageView = '3d' | '2d'
+export type CameraGoal = 'overview' | 'front' | 'floor' | 'drive'
+export type StageView = '3d' | '2d' | 'tour'
 export type CrmTab = 'pipeline' | 'activity' | 'site' | 'connections' | 'executive'
+
+/**
+ * X-ray looks through the tower to the unit stack, and the reveal isolates the
+ * stock a buyer (or Nexora) asked about: "which shops are left on which floor".
+ */
+export type XrayMode = 'off' | 'on' | 'shop' | 'residence' | 'parking'
+
+/** A tour cutaway: sweep the frontage while the selected level is opened. */
+export interface RevealState {
+  floorIds: string[]
+  zone: ZoneId
+  /** Set when the reveal came from a Nexora answer, so the banner can name it. */
+  label: string
+  /** Only spotlight available units. */
+  availableOnly: boolean
+  at: number
+}
 
 export interface LeadInput {
   name: string
@@ -65,8 +83,10 @@ interface ProjectState {
   pinError: string | null
   inventoryOpen: boolean
   crmOpen: boolean
-  /** Explorer presentation: 3D tower or the 2D sanctioned plan sheet. */
+  /** Explorer presentation: 3D tower, the 2D sanctioned plan sheet, or the TVC tour. */
   stageView: StageView
+  /** TVC tour: show the live tower behind the film plate and drive the camera from the shot list. */
+  tour3d: boolean
   adminOpen: boolean
   crmTab: CrmTab
   crmConnector: string
@@ -79,6 +99,17 @@ interface ProjectState {
   leadTarget: LeadTarget | null
   cameraGoal: CameraGoal
   cameraNonce: number
+  /** X-ray: hide the outer envelope and read the unit plates inside. */
+  xray: XrayMode
+  reveal: RevealState | null
+  availabilityOpen: boolean
+  /** Availability board visible (or minimised to the HUD chip). */
+  revealOpen: boolean
+  /** Vehicle walkthrough: keyboard-driven car with a lift into the parking decks. */
+  driveMode: boolean
+  /** Floor the car is currently parked on (null while on the boulevard). */
+  driveLevelId: string | null
+  driveError: string | null
   selectFloor: (floorId: string) => void
   clearFloor: () => void
   focusFloor: (floorId: string) => void
@@ -86,6 +117,17 @@ interface ProjectState {
   setHoveredFloor: (floorId: string | null) => void
   focusFront: () => void
   resetView: () => void
+  setXray: (mode: XrayMode) => void
+  cycleXray: () => void
+  revealAvailability: (input: { zone: ZoneId; label?: string; availableOnly?: boolean; floorIds?: string[] }) => void
+  clearReveal: () => void
+  openAvailability: () => void
+  closeAvailability: () => void
+  setRevealOpen: (open: boolean) => void
+  startDrive: () => void
+  stopDrive: () => void
+  setDriveLevel: (floorId: string | null) => void
+  setDriveError: (message: string | null) => void
   openPin: () => void
   closePin: () => void
   unlockTeam: (pin: string) => boolean
@@ -94,6 +136,9 @@ interface ProjectState {
   openInventory: () => void
   closeInventory: () => void
   setStageView: (view: StageView) => void
+  setTour3d: (on: boolean) => void
+  /** Pose the live camera from a TVC shot link (floorId or cameraGoal). */
+  applyTourCamera: (link: { floorId?: string; cameraGoal?: 'overview' | 'front' }) => void
   openAdmin: () => void
   closeAdmin: () => void
   setStatus: (unitId: string, status: UnitStatus) => void
@@ -191,6 +236,7 @@ export const useProjectStore = create<ProjectState>()(
       inventoryOpen: false,
       crmOpen: false,
       stageView: '3d',
+      tour3d: false,
       adminOpen: false,
       crmTab: 'pipeline',
       crmConnector: defaultConnector(),
@@ -203,6 +249,13 @@ export const useProjectStore = create<ProjectState>()(
       leadTarget: null,
       cameraGoal: 'overview',
       cameraNonce: 0,
+      xray: 'off',
+      reveal: null,
+      availabilityOpen: false,
+      revealOpen: false,
+      driveMode: false,
+      driveLevelId: null,
+      driveError: null,
 
       selectFloor: (floorId) =>
         set({
@@ -218,6 +271,7 @@ export const useProjectStore = create<ProjectState>()(
           selectedUnitId: null,
           cameraGoal: 'overview',
           cameraNonce: get().cameraNonce + 1,
+          reveal: null,
         }),
 
       focusFloor: (floorId) =>
@@ -243,7 +297,130 @@ export const useProjectStore = create<ProjectState>()(
           selectedUnitId: null,
           cameraGoal: 'overview',
           cameraNonce: get().cameraNonce + 1,
+          reveal: null,
+          xray: 'off',
         }),
+
+      setXray: (mode) =>
+        set((state) => ({
+          xray: mode,
+          reveal: mode === 'off' ? null : state.reveal,
+        })),
+
+      cycleXray: () =>
+        set((state) => ({
+          xray: state.xray === 'off' ? 'on' : 'off',
+          reveal: null,
+        })),
+
+      revealAvailability: ({ zone, label, availableOnly = true, floorIds }) => {
+        const state = get()
+        // Which levels actually hold available stock for the requested zone.
+        const stockFloors = FLOORS.filter((floor) => floor.zone === zone)
+          .filter((floor) => {
+            const units = floor.unitIds.map((id) => state.units[id]).filter(Boolean)
+            const visible = units.filter((unit) => state.teamMode || unit.publicVisible)
+            const wanted = availableOnly
+              ? visible.filter((unit) => unit.status === 'available')
+              : visible
+            return wanted.length > 0
+          })
+          .map((floor) => floor.id)
+        const focus = (floorIds && floorIds.length > 0 ? floorIds : stockFloors).filter((id) =>
+          FLOORS.some((floor) => floor.id === id),
+        )
+        if (focus.length === 0) {
+          set({ driveError: null })
+          return
+        }
+        const first = focus[0]
+        const zoneLabel = zone === 'shop' ? 'shops' : zone === 'residence' ? 'residences' : zone === 'parking' ? 'parking decks' : 'roof'
+        const resolvedLabel =
+          label ??
+          (availableOnly ? `Available ${zoneLabel} · ${focus.length} level${focus.length > 1 ? 's' : ''}` : `All ${zoneLabel} · ${focus.length} levels`)
+        emitNexoraEvent('scene.reveal', { zone, floors: focus, availableOnly, label: resolvedLabel })
+        set({
+          stageView: '3d',
+          driveMode: false,
+          xray: zone === 'shop' || zone === 'residence' || zone === 'parking' ? zone : 'on',
+          reveal: { floorIds: focus, zone, label: resolvedLabel, availableOnly, at: Date.now() },
+          selectedFloorId: first,
+          selectedUnitId: null,
+          cameraGoal: 'floor',
+          cameraNonce: state.cameraNonce + 1,
+          revealOpen: true,
+        })
+      },
+
+      clearReveal: () =>
+        set((state) => ({
+          reveal: null,
+          xray: 'off',
+          cameraGoal: 'overview',
+          cameraNonce: state.cameraNonce + 1,
+        })),
+
+      openAvailability: () =>
+        set((state) => ({
+          availabilityOpen: true,
+          stageView: '3d',
+          driveMode: false,
+          revealOpen: true,
+          reveal: state.reveal ?? {
+            floorIds: FLOORS.filter((floor) => floor.zone === 'shop' && floor.unitIds.length > 0).map((floor) => floor.id),
+            zone: 'shop',
+            label: 'Shop stock · available by level',
+            availableOnly: true,
+            at: Date.now(),
+          },
+          xray: state.xray === 'off' ? 'shop' : state.xray,
+        })),
+
+      closeAvailability: () =>
+        set((state) => ({
+          availabilityOpen: false,
+          revealOpen: false,
+          reveal: null,
+          xray: 'off',
+          cameraGoal: 'overview',
+          cameraNonce: state.cameraNonce + 1,
+        })),
+
+      setRevealOpen: (open) => set({ revealOpen: open }),
+
+      startDrive: () => {
+        const state = get()
+        set({
+          driveMode: true,
+          driveLevelId: null,
+          driveError: null,
+          stageView: '3d',
+          xray: 'off',
+          reveal: null,
+          availabilityOpen: false,
+          selectedFloorId: null,
+          selectedUnitId: null,
+          cameraGoal: 'drive',
+          cameraNonce: state.cameraNonce + 1,
+        })
+        emitNexoraEvent('drive.started', {})
+      },
+
+      stopDrive: () => {
+        const state = get()
+        if (!state.driveMode) return
+        set({
+          driveMode: false,
+          driveLevelId: null,
+          driveError: null,
+          cameraGoal: 'overview',
+          cameraNonce: state.cameraNonce + 1,
+        })
+        emitNexoraEvent('drive.stopped', {})
+      },
+
+      setDriveLevel: (floorId) => set({ driveLevelId: floorId }),
+      setDriveError: (message) => set({ driveError: message }),
 
       openPin: () => set({ pinOpen: true, pinError: null }),
       closePin: () => set({ pinOpen: false, pinError: null }),
@@ -268,7 +445,47 @@ export const useProjectStore = create<ProjectState>()(
 
       openInventory: () => set({ inventoryOpen: true }),
       closeInventory: () => set({ inventoryOpen: false }),
-      setStageView: (view) => set({ stageView: view }),
+      setStageView: (view) =>
+        set(
+          view === 'tour'
+            ? {
+                stageView: 'tour',
+                // The tour is a flat plate over the stage; leave drive/X-ray so
+                // the tower behind it is the clean model.
+                driveMode: false,
+                driveLevelId: null,
+                driveError: null,
+                xray: 'off',
+                reveal: null,
+                availabilityOpen: false,
+                revealOpen: false,
+              }
+            : { stageView: view, tour3d: false },
+        ),
+
+      setTour3d: (on) => set({ tour3d: on }),
+
+      applyTourCamera: (link) =>
+        set((state) => {
+          if (link.floorId) {
+            return {
+              selectedFloorId: link.floorId,
+              selectedUnitId: null,
+              cameraGoal: 'floor',
+              cameraNonce: state.cameraNonce + 1,
+            }
+          }
+          if (link.cameraGoal === 'front' || link.cameraGoal === 'overview') {
+            return {
+              selectedFloorId: null,
+              selectedUnitId: null,
+              cameraGoal: link.cameraGoal,
+              cameraNonce: state.cameraNonce + 1,
+            }
+          }
+          return state
+        }),
+
       openAdmin: () => set({ adminOpen: true }),
       closeAdmin: () => set({ adminOpen: false }),
 
@@ -832,6 +1049,14 @@ export const useProjectStore = create<ProjectState>()(
           crmConnector: defaultConnector(),
           crmRuns: 0,
           lastSyncAt: Date.now(),
+          xray: 'off',
+          reveal: null,
+          availabilityOpen: false,
+          revealOpen: false,
+          driveMode: false,
+          driveLevelId: null,
+          driveError: null,
+          tour3d: false,
         })
         emitNexoraEvent('inventory.reset', { by: 'team' })
       },

@@ -13,8 +13,10 @@ import '@fontsource/manrope/800.css'
 import './index.css'
 import App from './App.tsx'
 import { initTenant } from './lib/tenant'
+import { initMedia } from './lib/media'
 
 void initTenant().finally(() => {
+  void initMedia()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <App />

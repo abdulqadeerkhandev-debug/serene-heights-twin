@@ -3,6 +3,7 @@ import type { ThreeElements } from '@react-three/fiber'
 import { Edges, Html } from '@react-three/drei'
 import { FLOORS, STATUS_META, ZONES, type Floor, type FloorStatus, type Unit, type ZoneId } from '../data/project'
 import { useProjectStore } from '../store/useProjectStore'
+import { bronzeFinish, curtainGlass, ledStripes, retailGlazing, signageBand, stoneCladding } from './facade'
 
 /**
  * Tower geometry.
@@ -11,6 +12,15 @@ import { useProjectStore } from '../store/useProjectStore'
  * residence module is 43′ wide with an 8′ passage down the middle
  * (43 + 8 + 43 = 94). The model therefore builds a 94′ × 256′ slab and lays the
  * transcribed unit bays onto it at true scale, rather than faking a generic box.
+ *
+ * The envelope follows the developer's own elevations: a double-height glazed
+ * retail base with bronze mullions, a pale-stone podium band carrying the
+ * illuminated Serene Heights fascia, then a stack of fluted stone with bronze
+ * fins and vertical LED lines, capped by the roof plant and helipad.
+ *
+ * Every level exposes an X-ray state: the envelope fades out and the unit
+ * plates inside become the readable object, which is what "show me the shops
+ * left on each floor" needs.
  */
 
 const FT = 0.3048
@@ -64,48 +74,68 @@ export function levelCenterY(floorId: string | null): number | null {
 }
 
 /* ------------------------------------------------------------------ */
-/* Materials that respect the floor "ghost" fade                        */
+/* Materials that respect the floor "ghost" and X-ray fade              */
 /* ------------------------------------------------------------------ */
 
-const FadeContext = createContext(1)
+interface FadeValue {
+  /** Multiplier applied to every material's opacity. */
+  fade: number
+  /** Envelope visibility: 1 = solid, 0 = fully x-rayed. */
+  shell: number
+}
 
-function Std({ opacity = 1, transparent, depthWrite, ...props }: ThreeElements['meshStandardMaterial']) {
-  const fade = useContext(FadeContext)
-  const finalOpacity = opacity * fade
+const FadeContext = createContext<FadeValue>({ fade: 1, shell: 1 })
+
+function Std({
+  opacity = 1,
+  transparent,
+  depthWrite,
+  shell = false,
+  ...props
+}: ThreeElements['meshStandardMaterial'] & { shell?: boolean }) {
+  const { fade, shell: shellFactor } = useContext(FadeContext)
+  const finalOpacity = opacity * fade * (shell ? shellFactor : 1)
   return (
     <meshStandardMaterial
       {...props}
       transparent={transparent || finalOpacity < 1}
       opacity={finalOpacity}
-      depthWrite={depthWrite ?? fade > 0.9}
+      depthWrite={depthWrite ?? finalOpacity > 0.9}
     />
   )
 }
 
-function Basic({ opacity = 1, transparent, depthWrite, ...props }: ThreeElements['meshBasicMaterial']) {
-  const fade = useContext(FadeContext)
-  const finalOpacity = opacity * fade
+function Basic({
+  opacity = 1,
+  transparent,
+  depthWrite,
+  shell = false,
+  ...props
+}: ThreeElements['meshBasicMaterial'] & { shell?: boolean }) {
+  const { fade, shell: shellFactor } = useContext(FadeContext)
+  const finalOpacity = opacity * fade * (shell ? shellFactor : 1)
   return (
     <meshBasicMaterial
       {...props}
       transparent={transparent || finalOpacity < 1}
       opacity={finalOpacity}
-      depthWrite={depthWrite ?? fade > 0.9}
+      depthWrite={depthWrite ?? finalOpacity > 0.9}
     />
   )
 }
 
 const PALETTE = {
-  glass: '#17384b',
-  glassBright: '#2d5a74',
+  glass: '#1d3d50',
+  glassBright: '#2f5c76',
   glassDark: '#0d1d28',
-  stone: '#5d6a75',
-  stoneAlt: ['#5a6772', '#65717b', '#58646f', '#6b7680'],
-  stoneLight: '#a7b0b6',
-  slab: '#9ca6ad',
+  stone: '#b6bbc0',
+  stoneAlt: ['#b9bec2', '#b0b5ba', '#c1c5c8', '#a9aeb3'],
+  stoneLight: '#c8ccce',
+  stoneDark: '#7d848a',
+  slab: '#aab0b4',
   slabDark: '#3d4a54',
   core: '#263742',
-  bronze: '#9b794e',
+  bronze: '#b08a52',
   bronzeDark: '#6d5638',
   amber: '#ffd596',
   amberHot: '#ffe6bd',
@@ -271,59 +301,176 @@ function bayWidthFt(unit: Unit): number {
   return Math.max(18, unit.areaSqft / 30)
 }
 
+/** A unit is "lit" when the current reveal/spotlight asks for it. */
+function useRevealState() {
+  const reveal = useProjectStore((state) => state.reveal)
+  const xray = useProjectStore((state) => state.xray)
+  const selectedUnitId = useProjectStore((state) => state.selectedUnitId)
+  return { reveal, xray, selectedUnitId }
+}
+
+function unitLit(
+  bay: UnitBay,
+  reveal: ReturnType<typeof useRevealState>['reveal'],
+  xray: string,
+  teamMode: boolean,
+): boolean {
+  if (!reveal || xray === 'off') return false
+  if (!reveal.floorIds.includes(bay.unit.floorId)) return false
+  if (reveal.availableOnly && bay.unit.status !== 'available') return false
+  if (!teamMode && !bay.unit.publicVisible) return false
+  return true
+}
+
+/* ------------------------------------------------------------------ */
+/* Envelope pieces shared by the plates                                */
+/* ------------------------------------------------------------------ */
+
+const flutedTexture = () => stoneCladding('fluted')
+const glassTexture = () => curtainGlass()
+const glazingTexture = () => retailGlazing()
+const bronzeTexture = () => bronzeFinish()
+const ledTexture = () => ledStripes()
+const signTexture = () => signageBand()
+
+/**
+ * Slab band: the pale stone edge visible on every level of the elevations.
+ * `shell` marks it as envelope geometry so X-ray can fade it.
+ */
+function SlabBand({ h, proud = 0.55, dark = PALETTE.slab }: { h: number; proud?: number; dark?: string }) {
+  return (
+    <mesh position={[0, h - 0.14, 0]}>
+      <boxGeometry args={[TOWER_WIDTH + proud, 0.28, TOWER_DEPTH + proud]} />
+      <Std color={dark} roughness={0.72} metalness={0.1} shell />
+    </mesh>
+  )
+}
+
+/** Bronze fin, oriented along z on the frontage. */
+function Fin({ x, h, y }: { x: number; h: number; y: number }) {
+  const texture = bronzeTexture()
+  return (
+    <mesh position={[x, y, HALF_D + 0.34]}>
+      <boxGeometry args={[0.17, h - 0.5, 0.62]} />
+      <Std map={texture} color="#ffffff" roughness={0.34} metalness={0.72} shell />
+    </mesh>
+  )
+}
+
 /* ------------------------------------------------------------------ */
 /* Shop / showroom plates                                              */
 /* ------------------------------------------------------------------ */
 
 function ShopPlate({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
-  const { h, floor, index } = item
-  const completed = floor.status === 'completed'
+  const { h, index } = item
+  const { reveal, xray, selectedUnitId } = useRevealState()
+  const teamMode = useProjectStore((state) => state.teamMode)
+  const glass = glazingTexture()
+  const sign = signTexture()
+  const bronze = bronzeTexture()
+  const stone = flutedTexture()
+  const ledLines = ledTexture()
+
+  // Ground level is glazed; upper showroom levels are clad in stone with
+  // vertical LED lines and bronze fin ribs, as on the elevations.
+  const glazed = index === 0
+  const finned = index >= 1 && index <= 4
+
+  const litSet = useMemo(() => {
+    const set = new Set<string>()
+    if (!reveal) return set
+    for (const bay of bays) {
+      if (unitLit(bay, reveal, xray, teamMode)) set.add(bay.unit.id)
+    }
+    return set
+  }, [bays, reveal, xray, teamMode])
 
   return (
     <group>
       {/* Slab */}
       <mesh position={[0, 0.11, 0]}>
         <boxGeometry args={[TOWER_WIDTH + 0.3, 0.22, TOWER_DEPTH + 0.3]} />
-        <Std color={PALETTE.slabDark} roughness={0.7} metalness={0.2} />
+        <Std color={PALETTE.slabDark} roughness={0.7} metalness={0.2} shell />
       </mesh>
 
-      {/* End walls */}
+      {/* Structural end walls */}
       {[-1, 1].map((side) => (
         <mesh key={side} position={[side * (HALF_W - 0.16), h / 2, 0]}>
           <boxGeometry args={[0.32, h - 0.22, TOWER_DEPTH]} />
-          <Std color={PALETTE.stone} roughness={0.78} />
+          <Std map={stone} color="#ffffff" roughness={0.8} shell />
         </mesh>
       ))}
 
-      {/* Shopfronts along the boulevard and rear banks */}
+      {/* Shopfronts: full-height glazing on the boulevard bank, stone piers between */}
       {bays.map((bay) => {
         const meta = STATUS_META[bay.unit.status]
         const outerZ = bay.side * (HALF_D - 0.12)
+        const lit = litSet.has(bay.unit.id)
+        const chosen = selectedUnitId === bay.unit.id
         return (
           <group key={bay.unit.id} position={[bay.x, 0, bay.z]}>
+            {/* The unit volume. Glazed retail on the ground frontage, stone above; rear bank in stone. */}
             <mesh position={[0, h / 2, 0]}>
               <boxGeometry args={[bay.width, h - 0.55, bay.depth]} />
-              <Std color={completed ? PALETTE.stoneLight : PALETTE.glass} roughness={0.24} metalness={0.55} />
+              {glazed && bay.side === 1 ? (
+                <Std map={glass} color="#ffffff" roughness={0.16} metalness={0.55} emissiveMap={glass} emissive="#ffd9a4" emissiveIntensity={0.55} />
+              ) : (
+                <Std map={stone} color="#ffffff" roughness={0.74} metalness={0.08} />
+              )}
             </mesh>
-            {/* Mullion on the party line */}
-            <mesh position={[bay.width / 2, h / 2, 0]}>
-              <boxGeometry args={[0.06, h - 0.6, bay.depth - 0.1]} />
-              <Std color={PALETTE.bronzeDark} roughness={0.5} metalness={0.4} />
-            </mesh>
-            {/* Street-level glow towards the boulevard */}
-            {index === 0 && bay.side === 1 && (
-              <WarmStrip
-                position={[0, h * 0.58, outerZ - bay.z]}
-                size={[bay.width - 0.5, h * 0.36, 0.05]}
-                color={meta.color}
-                opacity={0.3}
-              />
+
+            {/* Shopfront glass plane on the boulevard face */}
+            {glazed && bay.side === 1 && (
+              <mesh position={[0, h * 0.46, outerZ - bay.z + 0.02]}>
+                <planeGeometry args={[bay.width - 0.3, h * 0.8]} />
+                <Std
+                  map={glass}
+                  color="#ffffff"
+                  roughness={0.1}
+                  metalness={0.4}
+                  emissiveMap={glass}
+                  emissive="#ffe0ae"
+                  emissiveIntensity={lit ? 1.6 : 0.7}
+                  transparent
+                  opacity={0.94}
+                />
+              </mesh>
             )}
-            {/* Floor-line shadow between bays */}
-            <mesh position={[0, 0.24, 0]}>
-              <boxGeometry args={[0.02, 0.06, bay.depth]} />
-              <Basic color="#0a1218" opacity={0.45} />
+
+            {/* Sign fascia above each ground-floor shopfront */}
+            {glazed && bay.side === 1 && (
+              <mesh position={[0, h - 0.64, outerZ - bay.z + 0.03]}>
+                <planeGeometry args={[bay.width - 0.24, 0.42]} />
+                <Basic map={sign} color="#ffffff" opacity={0.94} />
+              </mesh>
+            )}
+
+            {/* Bronze mullion on the party line */}
+            <mesh position={[bay.width / 2, h / 2, 0]}>
+              <boxGeometry args={[0.09, h - 0.6, bay.depth - 0.1]} />
+              <Std map={bronze} color="#ffffff" roughness={0.5} metalness={0.55} shell />
             </mesh>
+
+            {/* Bronze fin ribs on the showroom levels */}
+            {finned && [0.5, 1.5, 2.5].map((slot) => (
+              <Fin key={slot} x={bay.x + bay.width * (slot / 3 - 0.5)} h={h} y={h / 2} />
+            ))}
+
+            {/* Per-unit status glow: the X-ray read-out */}
+            {lit && (
+              <>
+                <mesh position={[0, h * 0.5, outerZ - bay.z + 0.06]}>
+                  <planeGeometry args={[bay.width - 0.2, h * 0.8]} />
+                  <Basic color={bay.unit.status === 'available' ? '#5fd3a0' : meta.color} opacity={0.3} />
+                </mesh>
+                <mesh position={[0, h * 0.5, outerZ - bay.z + 0.07]}>
+                  <planeGeometry args={[bay.width - 0.2, h * 0.8]} />
+                  <Basic color={bay.unit.status === 'available' ? '#7dffc4' : meta.color} opacity={0.12} />
+                </mesh>
+              </>
+            )}
+
+            {chosen && <Edges threshold={20} color="#f4c676" lineWidth={2} />}
           </group>
         )
       })}
@@ -331,15 +478,43 @@ function ShopPlate({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
       {/* Boulevard canopy running the full frontage */}
       <mesh position={[0, h - 0.18, HALF_D + 0.85]}>
         <boxGeometry args={[TOWER_WIDTH + 0.6, 0.16, 2.1]} />
-        <Std color={PALETTE.bronzeDark} roughness={0.45} metalness={0.55} />
+        <Std color={PALETTE.bronzeDark} roughness={0.45} metalness={0.55} shell />
       </mesh>
-      <WarmStrip position={[0, h - 0.3, HALF_D + 1.85]} size={[TOWER_WIDTH - 1.2, 0.06, 0.06]} color={PALETTE.amberDeep} opacity={0.7} />
+      <WarmStrip position={[0, h - 0.3, HALF_D + 1.85]} size={[TOWER_WIDTH - 1.2, 0.06, 0.06]} color={PALETTE.amberDeep} opacity={index === 0 ? 0.95 : 0.7} />
 
-      {/* Slab edge */}
-      <mesh position={[0, h - 0.12, 0]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.5, 0.24, TOWER_DEPTH + 0.5]} />
-        <Std color={PALETTE.stone} roughness={0.7} metalness={0.15} />
-      </mesh>
+      {/* Full-height illuminated brand sign across the Level 01 canopy, as rendered */}
+      {index === 0 && (
+        <group position={[0, h - 0.78, HALF_D + 1.93]}>
+          <mesh>
+            <planeGeometry args={[17.5, 0.92]} />
+            <Basic color="#0c171d" opacity={0.88} shell />
+          </mesh>
+          <Html position={[0, 0, 0.04]} center zIndexRange={[4, 2]} style={{ pointerEvents: 'none' }}>
+            <div className="tower-sign">
+              <span className="tower-sign__mark" aria-hidden="true" />
+              <strong>SERENE HEIGHTS</strong>
+            </div>
+          </Html>
+        </group>
+      )}
+
+      {/* Ledger LED lines and planted terraces on the showroom levels above */}
+      {index >= 1 && index <= 4 && (
+        <>
+          <mesh position={[0, h * 0.52, HALF_D + 0.16]}>
+            <planeGeometry args={[TOWER_WIDTH, h * 0.72]} />
+            <Basic map={ledLines} transparent opacity={0.34} color="#ffe0ae" shell />
+          </mesh>
+          {[-28, -14, 0, 14, 28].map((x) => (
+            <group key={`terrace-${index}-${x}`} position={[x, h - 0.2, HALF_D + 1.25]}>
+              <Planter position={[0, 0.06, 0]} scale={0.8} />
+              {index % 2 === 0 && x !== 0 && <Tree position={[0.9, 0.04, 0]} scale={0.62} />}
+            </group>
+          ))}
+        </>
+      )}
+
+      <SlabBand h={h} />
     </group>
   )
 }
@@ -351,19 +526,26 @@ function ShopPlate({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
 function ParkingDeck({ item }: { item: StackItem }) {
   const { h, index } = item
   const carColors = ['#2c3942', '#9aa3a8', '#17222b', '#4a4f56', '#c7c4bc', '#1f3347']
-  const rows = [-HALF_D + 5.5, 0, HALF_D - 5.5]
+  // Parked in the back and middle rows; the front half of the deck (z ≈ 4–14)
+  // stays clear as the drive aisle for the vehicle walkthrough. The column row
+  // nearest the boulevard moves out to the slab edge so it frames the open
+  // frontage without standing in the aisle.
+  const carRows = [-HALF_D + 5.5, 0]
+  const columnRows = [-HALF_D + 5.5, 0, HALF_D - 0.45]
   const columns = Array.from({ length: 9 }, (_, i) => -HALF_W + 4.4 + i * 8.6)
+  const reveal = useProjectStore((state) => state.reveal)
+  const focused = Boolean(reveal && reveal.floorIds.includes(item.floor.id))
 
   return (
     <group>
       <mesh position={[0, 0.13, 0]}>
         <boxGeometry args={[TOWER_WIDTH + 0.4, 0.26, TOWER_DEPTH + 0.2]} />
-        <Std color={PALETTE.slabDark} roughness={0.72} metalness={0.18} />
+        <Std color={PALETTE.slabDark} roughness={0.72} metalness={0.18} shell />
       </mesh>
 
       {/* Open-sided deck: columns only, so the cars stay visible */}
       {columns.map((x) =>
-        rows.map((z) => (
+        columnRows.map((z) => (
           <mesh key={`${x}-${z}`} position={[x, h / 2, z]}>
             <boxGeometry args={[0.5, h, 0.5]} />
             <Std color="#8e999f" roughness={0.75} metalness={0.12} />
@@ -389,86 +571,134 @@ function ParkingDeck({ item }: { item: StackItem }) {
         <Std color={PALETTE.slab} roughness={0.75} />
       </mesh>
 
-      {/* A few parked cars */}
+      {/* Parked cars */}
       {Array.from({ length: 12 }).map((_, i) => {
-        const z = rows[i % rows.length]
-        const x = -HALF_W + 13 + Math.floor(i / rows.length) * 9.2
+        const z = carRows[i % carRows.length]
+        const x = -HALF_W + 13 + Math.floor(i / carRows.length) * 9.2
         return <Car key={i} x={x} z={z} color={carColors[(i + index) % carColors.length]} />
       })}
 
-      {/* Edge fascia + level marker */}
-      <mesh position={[0, h - 0.12, 0]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.6, 0.26, TOWER_DEPTH + 0.4]} />
-        <Std color={PALETTE.slab} roughness={0.7} metalness={0.18} />
-      </mesh>
-      <WarmStrip position={[0, h - 0.32, HALF_D + 0.16]} size={[TOWER_WIDTH - 1.5, 0.06, 0.08]} color={PALETTE.amberDeep} opacity={0.55} />
+      {/* Deck guide strip */}
+      <WarmStrip position={[0, h - 0.32, HALF_D + 0.16]} size={[TOWER_WIDTH - 1.5, 0.06, 0.08]} color={PALETTE.amberDeep} opacity={focused ? 0.85 : 0.55} />
+
+      <SlabBand h={h} proud={0.6} />
     </group>
   )
 }
 
 /* ------------------------------------------------------------------ */
-/* Residence floors: glazed apartments with balconies                  */
+/* Residence floors: stone + bronze fins, glazed apartments             */
 /* ------------------------------------------------------------------ */
 
 function ResidencePlate({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
-  const { h, index } = item
+  const { h } = item
+  const { reveal, xray } = useRevealState()
+  const teamMode = useProjectStore((state) => state.teamMode)
+  const glass = glassTexture()
+  const fluted = flutedTexture()
+  const led = ledTexture()
+
+  const litSet = useMemo(() => {
+    const set = new Set<string>()
+    if (!reveal) return set
+    for (const bay of bays) if (unitLit(bay, reveal, xray, teamMode)) set.add(bay.unit.id)
+    return set
+  }, [bays, reveal, xray, teamMode])
+
+  const lit = litSet.size > 0
 
   return (
     <group>
       <mesh position={[0, 0.12, 0]}>
         <boxGeometry args={[TOWER_WIDTH + 0.5, 0.24, TOWER_DEPTH + 0.5]} />
-        <Std color={PALETTE.slab} roughness={0.68} metalness={0.18} />
+        <Std color={PALETTE.slab} roughness={0.68} metalness={0.18} shell />
       </mesh>
 
       {/* Lift and stair core in the middle of the passage */}
       <mesh position={[0, h / 2, 0]}>
         <boxGeometry args={[7.2, h - 0.3, PASSAGE_W + 1.6]} />
-        <Std color={PALETTE.core} roughness={0.5} metalness={0.3} />
+        <Std color={PALETTE.core} roughness={0.5} metalness={0.3} shell />
       </mesh>
 
       {bays.map((bay) => {
         const meta = STATUS_META[bay.unit.status]
         const outerZ = bay.side * (HALF_D - 0.1)
+        const isLit = litSet.has(bay.unit.id)
         return (
           <group key={bay.unit.id} position={[bay.x, 0, bay.z]}>
-            {/* Apartment volume */}
+            {/* Apartment volume: fluted stone on the ends, curtain wall in the middle */}
             <mesh position={[0, h / 2, 0]}>
               <boxGeometry args={[bay.width, h - 0.45, bay.depth]} />
-              <Std color={PALETTE.glass} roughness={0.16} metalness={0.68} />
+              <Std map={fluted} color="#ffffff" roughness={0.62} metalness={0.1} shell />
+            </mesh>
+
+            {/* Glazed bay */}
+            <mesh position={[0, h * 0.5, outerZ - bay.z + bay.side * 0.02]}>
+              <planeGeometry args={[Math.max(2.4, bay.width - 2.1), h * 0.62]} />
+              <Std
+                map={glass}
+                color="#ffffff"
+                roughness={0.12}
+                metalness={0.6}
+                emissiveMap={glass}
+                emissive="#ffdcae"
+                emissiveIntensity={isLit ? 1.35 : 0.35}
+                transparent
+                opacity={0.9}
+              />
             </mesh>
 
             {/* Balcony slab + glass balustrade on the outer face */}
             <mesh position={[0, 0.34, outerZ - bay.z + bay.side * 0.55]}>
               <boxGeometry args={[bay.width - 0.5, 0.16, 1.15]} />
-              <Std color={PALETTE.stoneLight} roughness={0.6} />
+              <Std color={PALETTE.stoneLight} roughness={0.6} shell />
             </mesh>
             <mesh position={[0, 0.78, outerZ - bay.z + bay.side * 1.1]}>
               <boxGeometry args={[bay.width - 0.55, 0.72, 0.06]} />
-              <Std color={PALETTE.glassBright} roughness={0.08} metalness={0.7} />
+              <Std color={PALETTE.glassBright} roughness={0.08} metalness={0.7} transparent opacity={0.55} shell />
             </mesh>
 
-            {/* Warm interior light */}
-            <WarmStrip
-              position={[0, h * 0.58, outerZ - bay.z]}
-              size={[Math.max(1.6, bay.width - 1.6), h * 0.3, 0.04]}
-              color={index % 2 === 0 ? PALETTE.amber : meta.color}
-              opacity={0.2}
-            />
+            {/* Bronze fin pair at the party line, as on the elevation */}
+            {[-0.5, 0.5].map((offset) => (
+              <Fin key={offset} x={bay.x + offset * bay.width * 0.5} h={h} y={h / 2} />
+            ))}
 
             {/* Party wall between apartments */}
             <mesh position={[bay.width / 2, h / 2, 0]}>
-              <boxGeometry args={[0.08, h - 0.5, bay.depth - 0.1]} />
-              <Std color={PALETTE.stone} roughness={0.75} />
+              <boxGeometry args={[0.1, h - 0.5, bay.depth - 0.1]} />
+              <Std color={PALETTE.stoneDark} roughness={0.75} shell />
             </mesh>
+
+            {isLit && (
+              <>
+                <mesh position={[0, h * 0.48, outerZ - bay.z + bay.side * 0.09]}>
+                  <planeGeometry args={[Math.max(2.2, bay.width - 2.2), h * 0.6]} />
+                  <Basic color={bay.unit.status === 'available' ? '#5fd3a0' : meta.color} opacity={0.3} />
+                </mesh>
+                <Html
+                  position={[0, h * 0.5, outerZ - bay.z + bay.side * 0.9]}
+                  center
+                  zIndexRange={[4, 1]}
+                  style={{ pointerEvents: 'none' }}
+                >
+                  <div className={`reveal-pin reveal-pin--${bay.unit.status}`}>
+                    <strong>{bay.unit.code}</strong>
+                    <em>{meta.label}</em>
+                  </div>
+                </Html>
+              </>
+            )}
           </group>
         )
       })}
 
-      {/* Slab edge */}
-      <mesh position={[0, h - 0.14, 0]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.6, 0.28, TOWER_DEPTH + 0.6]} />
-        <Std color={PALETTE.stoneLight} roughness={0.66} metalness={0.16} />
+      {/* LED vertical lines between the fin pairs on the frontage */}
+      <mesh position={[0, h * 0.52, HALF_D + 0.36]}>
+        <planeGeometry args={[TOWER_WIDTH, h * 0.7]} />
+        <Basic map={led} transparent opacity={lit ? 0.85 : 0.42} color="#ffe6bd" />
       </mesh>
+
+      <SlabBand h={h} proud={0.65} dark={PALETTE.stoneLight} />
     </group>
   )
 }
@@ -478,7 +708,7 @@ function ResidencePlate({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
 /* ------------------------------------------------------------------ */
 
 function RoofPlate({ item }: { item: StackItem }) {
-  const { h } = item
+  void item
   const padR = (70 * FT) / 2
   return (
     <group>
@@ -492,11 +722,11 @@ function RoofPlate({ item }: { item: StackItem }) {
         <group key={side}>
           <mesh position={[side * (HALF_W - 0.35), 0.7, 0]}>
             <boxGeometry args={[0.24, 0.62, TOWER_DEPTH - 0.5]} />
-            <Std color={PALETTE.stoneLight} roughness={0.7} />
+            <Std color={PALETTE.stoneLight} roughness={0.7} shell />
           </mesh>
           <mesh position={[0, 0.7, side * (HALF_D - 0.35)]}>
             <boxGeometry args={[TOWER_WIDTH - 0.5, 0.62, 0.24]} />
-            <Std color={PALETTE.stoneLight} roughness={0.7} />
+            <Std color={PALETTE.stoneLight} roughness={0.7} shell />
           </mesh>
         </group>
       ))}
@@ -566,10 +796,6 @@ function RoofPlate({ item }: { item: StackItem }) {
       ))}
 
       <WarmStrip position={[0, 0.6, HALF_D - 1.1]} size={[TOWER_WIDTH - 4, 0.05, 0.06]} color={PALETTE.amberDeep} opacity={0.7} />
-      <mesh position={[0, h / 2, 0]}>
-        <boxGeometry args={[0.01, 0.01, 0.01]} />
-        <Basic color={PALETTE.amber} opacity={0} />
-      </mesh>
     </group>
   )
 }
@@ -602,41 +828,58 @@ function LevelModel({ item }: { item: StackItem }) {
   const selectUnit = useProjectStore((state) => state.selectUnit)
   const setHoveredFloor = useProjectStore((state) => state.setHoveredFloor)
   const cameraGoal = useProjectStore((state) => state.cameraGoal)
+  const xray = useProjectStore((state) => state.xray)
+  const reveal = useProjectStore((state) => state.reveal)
+  const driveMode = useProjectStore((state) => state.driveMode)
 
   const active = selectedFloorId === floor.id
   const hovered = hoveredFloorId === floor.id
-  const ghosted = selectedFloorId !== null && !active && cameraGoal !== 'front'
-  const fade = active ? 1 : ghosted ? (hovered ? 0.55 : 0.1) : hovered ? 0.94 : 1
+  const zoneXray = xray !== 'off' && (xray === 'on' || xray === floor.zone)
+  // The reveal opens the levels that hold the stock in question and keeps the
+  // rest of the stack translucent, so the answer is readable at a glance.
+  const revealed = reveal ? reveal.floorIds.includes(floor.id) : false
+  const ghosted =
+    (selectedFloorId !== null && !active && cameraGoal !== 'front' && !zoneXray) ||
+    (reveal !== null && !revealed)
+  const baseFade = active ? 1 : ghosted ? (hovered ? 0.5 : 0.12) : hovered ? 0.94 : 1
+  // X-ray drops the envelope and keeps the open plates at full strength.
+  const shell = zoneXray ? (revealed || reveal === null ? 0.14 : 0.2) : 1
+  const fade = revealed ? 1 : baseFade
 
   const bays = useMemo(() => layoutBays(floor, units), [floor, units])
 
   useEffect(() => {
-    if (hovered) {
+    if (hovered && !driveMode) {
       document.body.style.cursor = 'pointer'
       return () => {
         document.body.style.cursor = ''
       }
     }
     return undefined
-  }, [hovered])
+  }, [hovered, driveMode])
 
   const hitHeight = floor.zone === 'roof' ? h + 0.9 : h
   const hitCenterY = floor.zone === 'roof' ? hitHeight / 2 : h / 2
   const detailed = fade > 0.5
 
+  const value = useMemo(() => ({ fade, shell }), [fade, shell])
+
   return (
-    <FadeContext.Provider value={fade}>
+    <FadeContext.Provider value={value}>
       <group
         position={[0, y, 0]}
         onClick={(event) => {
+          if (driveMode) return
           event.stopPropagation()
           selectFloor(floor.id)
         }}
         onPointerOver={(event) => {
+          if (driveMode) return
           event.stopPropagation()
           setHoveredFloor(floor.id)
         }}
         onPointerOut={(event) => {
+          if (driveMode) return
           event.stopPropagation()
           setHoveredFloor(null)
         }}
@@ -645,6 +888,7 @@ function LevelModel({ item }: { item: StackItem }) {
 
         {/* Per-unit pick targets, live once the level is legible */}
         {detailed &&
+          !driveMode &&
           bays.map((bay) => {
             const chosen = selectedUnitId === bay.unit.id
             return (
@@ -670,21 +914,23 @@ function LevelModel({ item }: { item: StackItem }) {
           })}
 
         {/* Whole-level interaction volume */}
-        <mesh position={[0, hitCenterY, 0]}>
-          <boxGeometry args={[TOWER_WIDTH + 1.2, hitHeight, TOWER_DEPTH + 1.6]} />
-          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-          {(active || hovered) && (
-            <Edges
-              threshold={15}
-              color={active ? '#f4c676' : '#9ed5ef'}
-              lineWidth={active ? 2.2 : 1.3}
-              transparent
-              opacity={active ? 0.9 : 0.6}
-            />
-          )}
-        </mesh>
+        {!driveMode && (
+          <mesh position={[0, hitCenterY, 0]}>
+            <boxGeometry args={[TOWER_WIDTH + 1.2, hitHeight, TOWER_DEPTH + 1.6]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+            {(active || hovered) && (
+              <Edges
+                threshold={15}
+                color={active ? '#f4c676' : '#9ed5ef'}
+                lineWidth={active ? 2.2 : 1.3}
+                transparent
+                opacity={active ? 0.9 : 0.6}
+              />
+            )}
+          </mesh>
+        )}
 
-        {active && (
+        {active && !driveMode && (
           <Html
             position={[0, hitCenterY + hitHeight / 2 - 0.2, HALF_D + 0.8]}
             center

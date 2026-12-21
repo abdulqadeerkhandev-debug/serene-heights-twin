@@ -15,6 +15,7 @@ Every push to `main` rebuilds and republishes the site — all viewers get the n
 | --- | --- |
 | **3D explorer** | 24-level tower modelled to the sanctioned drawings (94′ × 256′ hall), hover/click floors and units, real Gulberg context (380 OSM footprints, Main Boulevard → Liberty → Kalma Chowk, 11 labelled landmark towers), animated traffic |
 | **2D plan view** | Grayscale sanctioned sheets per level with clickable per-unit hotspots: area, dimensions and availability — the "shop square feet" view buyers ask for |
+| **TVC tour** | The developer's launch film as a third stage view: 48 baked stills, 8 chapters, a chaptered poster, keyboard stepping, fullscreen, and **3D behind** — the film as a translucent plate over the live tower, camera posed per shot |
 | **Unit detail** | Code, type, area, printed dimensions, floor, indicative price basis, enquiry CTA |
 | **Client vs Team** | Public “Status on request” for hidden units; five team roles (Sales, Floor, HOD, Director, CEO) with an HOD+ approval step before a hidden status goes public |
 | **Inventory workspace** | Editable unit table, visibility toggles, reset demo |
@@ -41,11 +42,12 @@ No backend, no API keys, no environment variables.
 1. **Explore 3D** — drag to orbit, scroll to zoom; click a floor on the tower or in the Levels rail. Hover for floor IDs.
 2. **Inspect a level** — the right rail shows the level, unit cards and a compact sanctioned-plan preview.
 3. **2D plan** — use the **3D tower / 2D plan** switch at the bottom; click hotspots to read each unit's area and dimensions on the drawing.
-4. **Team mode** — **Team** (top right) → PIN **`2468`**. Edit a status, hide a unit, then switch to **Client** to see “Status on request”.
-5. **Publishing approval** — as Sales, publishing a hidden unit raises a pending request; HOD/Director/CEO approve it.
-6. **Workspace** — open the CRM workspace, submit an enquiry, watch it appear as a lead and move stages.
-7. **Admin** — Team mode → **Admin**: flip Nexora or cameras off/on, change the accent, set the Nexora URL, edit camera sources, then **Export tenant.json**.
-8. **Reset** — Inventory → **Reset demo** restores the seed.
+4. **TVC tour** — the same switch has **TVC tour**: play the launch film shot by shot, jump by chapter, press `3` on a WebGL device to see the tower live behind the frame.
+5. **Team mode** — **Team** (top right) → PIN **`2468`**. Edit a status, hide a unit, then switch to **Client** to see “Status on request”.
+6. **Publishing approval** — as Sales, publishing a hidden unit raises a pending request; HOD/Director/CEO approve it.
+7. **Workspace** — open the CRM workspace, submit an enquiry, watch it appear as a lead and move stages.
+8. **Admin** — Team mode → **Admin**: flip Nexora or cameras off/on, change the accent, set the Nexora URL, edit camera sources, then **Export tenant.json**.
+9. **Reset** — Inventory → **Reset demo** restores the seed.
 
 Team PIN `2468` and all buyer names/notes are demo-only; there is no real authentication yet.
 
@@ -90,12 +92,14 @@ Full detail: [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md).
 | [docs/CRM-INTEGRATION-ANALYSIS.md](docs/CRM-INTEGRATION-ANALYSIS.md) | Current demo sync, real integration options, security |
 | [docs/COMPETITIVE-PITCH-ANALYSIS.md](docs/COMPETITIVE-PITCH-ANALYSIS.md) | Market, competitors, demo script, objections |
 | [docs/GULBERG-CONTEXT.md](docs/GULBERG-CONTEXT.md) | How the real-city 3D context is built and re-baked |
+| [docs/TVC-TOUR.md](docs/TVC-TOUR.md) | The TVC stage: shot map, chapters, camera links, re-baking from a new cut |
 
 ## Project structure
 
 ```
 public/assets/plans/        24 sanctioned plan PNGs (level-01 … level-24)
 public/assets/docs/         Source plan + catalogue PDFs
+public/assets/tvc/          48 launch-film stills + the chaptered poster
 public/tenant.json          Deployed site config (brand, features, cameras)
 public/tenants/             Extra configs, opened with ?tenant=<id>
 scripts/fetch-osm.mjs       Re-bakes the Gulberg context from OSM
@@ -103,13 +107,15 @@ src/data/plans.ts           24-level inventory from the drawings (codes, areas, 
 src/data/project.ts         PROJECT, FLOORS, units, zones, spaces, sources
 src/data/roles.ts           Roles and capabilities
 src/data/gulbergMap.ts      Baked OSM context
+src/data/tvc.ts             Launch-film shot list, chapters, camera links
 src/data/crm.ts             Connectors, seed leads
 src/three/Scene.tsx         Canvas, camera rig, site context
 src/three/Tower.tsx         True-scale tower geometry per level/unit
 src/three/GulbergContext.tsx Real-city massing, roads, labels
+src/components/TvcTour.tsx  TVC tour overlay (poster, chapters, 3D-behind plate)
 src/components/             Header, rails, PlanViewer, Inventory, CRM, Admin, Nexora, pages
 src/lib/tenant.ts           Tenant config + overrides (useTenant)
-src/store/useProjectStore.ts Persisted state (v5)
+src/store/useProjectStore.ts Persisted state (v6)
 ```
 
 ## Credits & attribution

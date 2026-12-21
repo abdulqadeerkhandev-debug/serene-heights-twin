@@ -6,6 +6,7 @@ import {
   Camera,
   Car,
   Check,
+  Clapperboard,
   ChevronRight,
   Eye,
   EyeOff,
@@ -18,6 +19,7 @@ import {
   Phone,
   RotateCcw,
   Ruler,
+  ScanEye,
   TreePine,
   Store,
   X,
@@ -39,6 +41,8 @@ import {
   useProjectStore,
 } from '../store/useProjectStore'
 import { roleCan } from '../data/roles'
+import { useTenant } from '../lib/tenant'
+import { supportsWebGL } from '../three/GpuFallback'
 import { floorUnitSummary, summarizeFloor } from '../lib/units'
 import { PlanViewer } from './PlanViewer'
 
@@ -193,49 +197,153 @@ export function MobileLevelBar() {
 /* Stage toolbar                                                        */
 /* ------------------------------------------------------------------ */
 
-export function StageToolbar() {
-  const focusFront = useProjectStore((state) => state.focusFront)
-  const resetView = useProjectStore((state) => state.resetView)
+/**
+ * The 3D tower / 2D plan / TVC tour switch. Shared by the stage toolbar and the
+ * tour's bottom bar so the three views stay one control wherever you are.
+ */
+export function ViewSwitch({ compact = false }: { compact?: boolean }) {
   const stageView = useProjectStore((state) => state.stageView)
   const setStageView = useProjectStore((state) => state.setStageView)
   const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
   const selectFloor = useProjectStore((state) => state.selectFloor)
+  const driveMode = useProjectStore((state) => state.driveMode)
+  const features = useTenant().features
+
+  return (
+    <div
+      className={`view-switch${compact ? ' view-switch--compact' : ''}`}
+      role="group"
+      aria-label="3D tower, 2D plan or TVC tour"
+    >
+      <button
+        type="button"
+        className={`view-switch-btn${stageView === '3d' && !driveMode ? ' is-active' : ''}`}
+        onClick={() => setStageView('3d')}
+        aria-pressed={stageView === '3d' && !driveMode}
+      >
+        <Box size={13} />
+        {compact ? '3D' : '3D tower'}
+      </button>
+      <button
+        type="button"
+        className={`view-switch-btn${stageView === '2d' ? ' is-active' : ''}`}
+        onClick={() => {
+          if (!selectedFloorId) selectFloor(FLOORS[0].id)
+          setStageView('2d')
+        }}
+        aria-pressed={stageView === '2d'}
+      >
+        <Ruler size={13} />
+        {compact ? '2D' : '2D plan'}
+      </button>
+      {features.tvc && (
+        <button
+          type="button"
+          className={`view-switch-btn${stageView === 'tour' ? ' is-active' : ''}`}
+          onClick={() => setStageView('tour')}
+          aria-pressed={stageView === 'tour'}
+          title="The developer’s launch film, shot by shot"
+        >
+          <Clapperboard size={13} />
+          {compact ? 'TVC' : 'TVC tour'}
+        </button>
+      )}
+    </div>
+  )
+}
+
+export function StageToolbar() {
+  const focusFront = useProjectStore((state) => state.focusFront)
+  const resetView = useProjectStore((state) => state.resetView)
+  const stageView = useProjectStore((state) => state.stageView)
+  const xray = useProjectStore((state) => state.xray)
+  const cycleXray = useProjectStore((state) => state.cycleXray)
+  const driveMode = useProjectStore((state) => state.driveMode)
+  const startDrive = useProjectStore((state) => state.startDrive)
+  const stopDrive = useProjectStore((state) => state.stopDrive)
+  const availabilityOpen = useProjectStore((state) => state.availabilityOpen)
+  const reveal = useProjectStore((state) => state.reveal)
+  const clearReveal = useProjectStore((state) => state.clearReveal)
+  const openAvailability = useProjectStore((state) => state.openAvailability)
+  const xrayOn = xray !== 'off' || reveal !== null
+  const features = useTenant().features
+  const canRender3d = supportsWebGL()
+
+  const toggleStock = () => {
+    if (availabilityOpen || reveal) {
+      clearReveal()
+      useProjectStore.setState({ availabilityOpen: false, revealOpen: false })
+      return
+    }
+    openAvailability()
+  }
+
   return (
     <div className="stage-toolbar">
-      <div className="view-switch" role="group" aria-label="3D or 2D plan view">
-        <button
-          type="button"
-          className={`view-switch-btn${stageView === '3d' ? ' is-active' : ''}`}
-          onClick={() => setStageView('3d')}
-          aria-pressed={stageView === '3d'}
-        >
-          <Box size={13} />
-          3D tower
-        </button>
-        <button
-          type="button"
-          className={`view-switch-btn${stageView === '2d' ? ' is-active' : ''}`}
-          onClick={() => {
-            if (!selectedFloorId) selectFloor(FLOORS[0].id)
-            setStageView('2d')
-          }}
-          aria-pressed={stageView === '2d'}
-        >
-          <Ruler size={13} />
-          2D plan
-        </button>
-      </div>
-      {stageView === '3d' ? (
+      <ViewSwitch />
+      {stageView === 'tour' ? (
+        <span className="orbit-hint">
+          ← → step a shot · Space plays · J K scrub · F fullscreen · “3D behind” poses the live tower
+          behind the frame
+        </span>
+      ) : stageView === '3d' ? (
         <>
-          <button type="button" className="tool-btn" onClick={focusFront}>
-            <Camera size={14} />
-            Front elevation
+          {features.xray && (
+          <button
+            type="button"
+            className={`tool-btn tool-btn--xray${xrayOn ? ' is-active' : ''}`}
+            onClick={() => {
+              cycleXray()
+              useProjectStore.setState({ reveal: null, availabilityOpen: false, revealOpen: false })
+            }}
+            aria-pressed={xray !== 'off'}
+            title="See through the façade to the unit plates inside"
+          >
+            <ScanEye size={14} />
+            X-ray {xray === 'off' ? 'off' : 'on'}
           </button>
-          <button type="button" className="tool-btn" onClick={resetView}>
-            <RotateCcw size={14} />
-            Reset view
+          )}
+          {features.xray && (
+          <button
+            type="button"
+            className={`tool-btn tool-btn--stock${availabilityOpen || reveal ? ' is-active' : ''}`}
+            onClick={toggleStock}
+            aria-pressed={availabilityOpen || Boolean(reveal)}
+            title="Which floor has how many shops left"
+          >
+            <Store size={14} />
+            Stock by floor
           </button>
-          <span className="orbit-hint">Drag to orbit · scroll to zoom · hover to identify a floor · click to open</span>
+          )}
+          {features.drive && canRender3d && (
+          <button
+            type="button"
+            className={`tool-btn tool-btn--drive${driveMode ? ' is-active' : ''}`}
+            onClick={() => (driveMode ? stopDrive() : startDrive())}
+            aria-pressed={driveMode}
+            title="Drive a car along Main Boulevard and up into the parking decks"
+          >
+            <Car size={14} />
+            {driveMode ? 'Exit drive' : 'Drive the tower'}
+          </button>
+          )}
+          {!driveMode && (
+            <>
+              <button type="button" className="tool-btn" onClick={focusFront}>
+                <Camera size={14} />
+                Front elevation
+              </button>
+              <button type="button" className="tool-btn" onClick={resetView}>
+                <RotateCcw size={14} />
+                Reset view
+              </button>
+            </>
+          )}
+          <span className="orbit-hint">
+            {driveMode
+              ? 'W A S D / arrows to drive · E car lift up · Q down · C camera · Esc exits'
+              : 'Drag to orbit · scroll to zoom · hover to identify a floor · click to open'}
+          </span>
         </>
       ) : (
         <span className="orbit-hint">

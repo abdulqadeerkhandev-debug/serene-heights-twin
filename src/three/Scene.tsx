@@ -1,5 +1,5 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { ContactShadows, OrbitControls } from '@react-three/drei'
+import { ContactShadows, Html, OrbitControls } from '@react-three/drei'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
@@ -7,15 +7,19 @@ import { Tower, stackItemFor, BUILDING_HEIGHT } from './Tower'
 import { Traffic } from './Traffic'
 import { useProjectStore } from '../store/useProjectStore'
 import { GulbergContext } from './GulbergContext'
+import { VehicleDrive } from './Vehicle'
 
 const MID_HEIGHT = BUILDING_HEIGHT / 2
 const OVERVIEW_TARGET = new THREE.Vector3(0, MID_HEIGHT * 0.86, 0)
 const OVERVIEW_OFFSET = new THREE.Vector3(96, 52, 152)
 const FRONT_TARGET = new THREE.Vector3(0, MID_HEIGHT * 0.82, 0)
 const FRONT_OFFSET = new THREE.Vector3(6, 14, 186)
-const FLOOR_OFFSET = new THREE.Vector3(6, 9, 52)
-const FLOOR_OFFSET_NARROW = new THREE.Vector3(3.6, 7.5, 46)
+const FLOOR_OFFSET = new THREE.Vector3(4.6, 6.6, 38)
+const FLOOR_OFFSET_NARROW = new THREE.Vector3(2.8, 5.6, 33)
 const FLOOR_LIFT_NARROW = 3.2
+/** Level 08 sits 28 m up; for a stock reveal the camera pulls back to frame the opened stack. */
+const REVEAL_OFFSET = new THREE.Vector3(34, 18, 178)
+const REVEAL_OFFSET_SHALLOW = new THREE.Vector3(28, 14, 148)
 
 const SUN_DIRECTION = new THREE.Vector3(0.52, 0.13, 0.84).normalize()
 const SKY_RADIUS = 2400
@@ -33,6 +37,8 @@ function CameraRig() {
   const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
   const cameraGoal = useProjectStore((state) => state.cameraGoal)
   const cameraNonce = useProjectStore((state) => state.cameraNonce)
+  const reveal = useProjectStore((state) => state.reveal)
+  const driveMode = useProjectStore((state) => state.driveMode)
 
   const desiredPos = useRef(new THREE.Vector3())
   const desiredTarget = useRef(new THREE.Vector3())
@@ -40,9 +46,31 @@ function CameraRig() {
   const lastNonce = useRef(-1)
   const initialised = useRef(false)
 
+  // The vehicle owns the camera while driving, and hands it back to the orbit
+  // rig afterwards: pause the controls and re-arm the last camera goal.
+  const rearm = useRef(false)
   useEffect(() => {
     const ctrl = controls.current
     if (!ctrl) return
+    if (driveMode) {
+      ctrl.enabled = false
+      animating.current = false
+      return
+    }
+    if (rearm.current) {
+      rearm.current = false
+      lastNonce.current = -1
+    }
+    rearm.current = true
+  }, [driveMode])
+
+  useEffect(() => {
+    const ctrl = controls.current
+    if (!ctrl) return
+    if (driveMode) {
+      ctrl.enabled = false
+      return
+    }
     const aspect = size.width / size.height
     const aspectScale = aspectMultiplier(aspect)
 
@@ -51,6 +79,27 @@ function CameraRig() {
     initialised.current = true
 
     const item = stackItemFor(selectedFloorId)
+
+    // A stock reveal frames the levels that hold the stock; picking one of
+    // those levels (a row in the stock board) zooms to it instead.
+    const revealFocus = reveal && cameraGoal === 'floor' && !(selectedFloorId && reveal.floorIds.includes(selectedFloorId))
+
+    if (revealFocus) {
+      const opened = reveal.floorIds.map((id) => stackItemFor(id)).filter(Boolean) as NonNullable<ReturnType<typeof stackItemFor>>[]
+      const sorted = opened.slice().sort((a, b) => a.y - b.y)
+      const lowest = sorted[0]
+      const highest = sorted[sorted.length - 1]
+      const span = highest.y + highest.h - lowest.y
+      const midY = lowest.y + span / 2
+      const shallow = sorted.length > 0 && sorted.every((entry) => entry.floor.zone !== 'residence')
+      const offset = shallow ? REVEAL_OFFSET_SHALLOW : REVEAL_OFFSET
+      const pull = 1 + Math.max(0, span - 12) / 48
+      desiredTarget.current.set(0, midY, 0)
+      desiredPos.current.copy(desiredTarget.current).addScaledVector(offset, Math.max(1, aspectScale) * Math.min(1.75, pull))
+      animating.current = true
+      ctrl.enabled = false
+      return
+    }
 
     if (cameraGoal === 'floor' && item) {
       const roofLift = item.floor.zone === 'roof' ? 1.3 : 0
@@ -84,11 +133,12 @@ function CameraRig() {
 
     animating.current = true
     ctrl.enabled = false
-  }, [cameraGoal, cameraNonce, selectedFloorId, size.width, size.height])
+  }, [cameraGoal, cameraNonce, selectedFloorId, size.width, size.height, reveal, driveMode])
 
   useFrame((_, delta) => {
     const ctrl = controls.current
     if (!ctrl) return
+    if (driveMode) return
     if (!initialised.current) {
       const aspectScale = aspectMultiplier(size.width / size.height)
       desiredTarget.current.copy(OVERVIEW_TARGET)
@@ -124,8 +174,8 @@ function CameraRig() {
       enablePan={false}
       rotateSpeed={0.55}
       zoomSpeed={0.75}
-      minDistance={12}
-      maxDistance={260}
+      minDistance={7}
+      maxDistance={320}
       minPolarAngle={0.3}
       maxPolarAngle={Math.PI / 2 - 0.015}
       target={[0, 38, 0]}
@@ -537,6 +587,19 @@ function SiteContext() {
           <meshBasicMaterial color="#ffdca4" toneMapped={false} />
         </mesh>
       ))}
+
+      {/* Illuminated fascia sign across the canopy, as on the developer's render */}
+      <mesh position={[0, 3.6, 28.72]}>
+        <boxGeometry args={[10.2, 0.34, 0.05]} />
+        <meshStandardMaterial color="#0b161c" roughness={0.5} metalness={0.4} />
+      </mesh>
+      <Html position={[0, 3.6, 28.78]} center zIndexRange={[4, 2]} style={{ pointerEvents: 'none' }}>
+        <div className="tower-sign tower-sign--canopy">
+          <span className="tower-sign__mark" aria-hidden="true" />
+          <strong>SERENE HEIGHTS</strong>
+        </div>
+      </Html>
+      <pointLight position={[0, 3.2, 27.4]} intensity={10} distance={10} decay={2} color="#ffd9a0" />
       {/* Bronze columns */}
       {[-4.6, 4.6].map((x) =>
         [23.0, 28.0].map((z) => (
@@ -603,6 +666,10 @@ function SiteContext() {
 }
 
 function SceneContent() {
+  const driveMode = useProjectStore((state) => state.driveMode)
+  const xray = useProjectStore((state) => state.xray)
+  const reveal = useProjectStore((state) => state.reveal)
+  const xrayOn = xray !== 'off' || reveal !== null
   return (
     <>
       <color attach="background" args={['#071219']} />
@@ -612,10 +679,10 @@ function SceneContent() {
       <SkyDome />
       <ProceduralEnvironment />
 
-      <ambientLight intensity={0.24} color="#a9c4d6" />
-      <hemisphereLight args={['#8fb6d6', '#0b141a', 0.44]} />
+      <ambientLight intensity={xrayOn ? 0.42 : 0.24} color="#a9c4d6" />
+      <hemisphereLight args={['#8fb6d6', '#0b141a', xrayOn ? 0.6 : 0.44]} />
       <directionalLight position={[48, 40, 60]} intensity={2.7} color="#ffd2a1" />
-      <directionalLight position={[-40, 30, -20]} intensity={0.75} color="#6f9fd0" />
+      <directionalLight position={[-40, 30, -20]} intensity={xrayOn ? 1.15 : 0.75} color="#6f9fd0" />
       <pointLight position={[14, 46, 18]} intensity={40} distance={42} color="#ffd79e" />
 
       <SiteContext />
@@ -625,6 +692,8 @@ function SceneContent() {
       <group position={[0, 0, 0]}>
         <Tower />
       </group>
+
+      {driveMode && <VehicleDrive />}
 
       <ContactShadows
         position={[0, 0.035, 0]}
@@ -655,7 +724,10 @@ export function TowerScene() {
         gl.toneMappingExposure = 1.08
         gl.outputColorSpace = THREE.SRGBColorSpace
       }}
-      onPointerMissed={() => clearFloor()}
+      onPointerMissed={() => {
+        const state = useProjectStore.getState()
+        if (!state.driveMode) clearFloor()
+      }}
       aria-label="Interactive 3D model of Serene Heights Lahore"
     >
       <SceneContent />

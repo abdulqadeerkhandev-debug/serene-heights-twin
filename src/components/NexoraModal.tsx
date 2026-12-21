@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Box,
   BrainCircuit,
   Copy,
   Download,
   Globe,
+  Layers,
   PlugZap,
   RefreshCw,
   Send,
@@ -20,6 +22,7 @@ import {
   flushNexoraOutbox,
   getNexoraOutbox,
   type NexoraEvent,
+  type NexoraSceneAction,
   publishKnowledgePackToNexora,
   subscribeNexoraOutbox,
   type KnowledgeCitation,
@@ -34,9 +37,11 @@ interface ChatMessage {
   citations?: KnowledgeCitation[]
   source?: 'nexora' | 'local'
   notice?: string
+  scene?: NexoraSceneAction
 }
 
 const PUBLIC_SUGGESTIONS = [
+  'How many shops are left on each floor?',
   'What is the building configuration?',
   'Which office units are publicly available?',
   'What is the price of the 520 sq ft apartment?',
@@ -45,6 +50,8 @@ const PUBLIC_SUGGESTIONS = [
 ]
 
 const TEAM_SUGGESTIONS = [
+  'How many shops are left on each floor?',
+  'How many residences are left on each floor?',
   'Which units are hidden from public view?',
   'What is the sales pipeline summary?',
   'What is the latest construction update?',
@@ -84,6 +91,7 @@ export function NexoraModal({ onClose }: { onClose: () => void }) {
 
   const [question, setQuestion] = useState('')
   const [asking, setAsking] = useState(false)
+  const revealAvailability = useProjectStore((state) => state.revealAvailability)
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       id: 'welcome',
@@ -136,7 +144,7 @@ export function NexoraModal({ onClose }: { onClose: () => void }) {
     setMessages((list) => [...list, { id: uid(), author: 'user', text: clean }])
     setQuestion('')
     setAsking(true)
-    const answer = await askNexora(input, clean, effectiveRole)
+    const answer = await askNexora({ ...input, role: effectiveRole }, clean, effectiveRole)
     setMessages((list) => [
       ...list,
       {
@@ -146,9 +154,17 @@ export function NexoraModal({ onClose }: { onClose: () => void }) {
         citations: answer.citations,
         source: answer.source,
         notice: answer.notice,
+        scene: answer.scene,
       },
     ])
     setAsking(false)
+    // Answering a stock question also opens the building: the tower switches to
+    // X-ray and the levels holding the stock stay solid with their units lit.
+    if (answer.scene?.kind === 'reveal') {
+      // Open the building behind the chat: the X-ray and stock board appear at
+      // once, so closing the chat lands on the lit tower.
+      revealAvailability({ zone: answer.scene.zone, label: answer.scene.label, availableOnly: answer.scene.availableOnly })
+    }
   }
 
   const connect = () => {
@@ -253,6 +269,38 @@ export function NexoraModal({ onClose }: { onClose: () => void }) {
                   <div className="nexora-msg-bubble">
                     <p>{message.text}</p>
                     {message.notice && <small className="nexora-msg-notice">{message.notice}</small>}
+                    {message.author === 'nexora' && message.scene?.kind === 'reveal' && (
+                      <div className="nexora-scene-actions">
+                        <button
+                          type="button"
+                          className="btn btn--gold btn--sm"
+                          onClick={() => {
+                            revealAvailability({
+                              zone: message.scene!.zone,
+                              label: message.scene!.label,
+                              availableOnly: message.scene!.availableOnly,
+                            })
+                            onClose()
+                          }}
+                        >
+                          <Box size={13} /> Show me on the tower (X-ray)
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn--ghost btn--sm"
+                          onClick={() => {
+                            revealAvailability({
+                              zone: message.scene!.zone,
+                              label: `All ${message.scene!.zone === 'shop' ? 'shop levels' : 'residence levels'} · status read-out`,
+                              availableOnly: false,
+                            })
+                            onClose()
+                          }}
+                        >
+                          <Layers size={13} /> Show all statuses
+                        </button>
+                      </div>
+                    )}
                     {message.author === 'nexora' && message.citations && message.citations.length > 0 && (
                       <div className="nexora-citations">
                         {message.citations.map((citation) => (

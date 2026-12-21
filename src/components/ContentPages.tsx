@@ -21,6 +21,8 @@ import {
 } from '../data/project'
 import { asset } from '../lib/assets'
 import { PublicProgressTimeline } from './SiteTab'
+import { MediaGallery } from './MediaGallery'
+import { useMediaState, mediaForSlot } from '../lib/media'
 import type { AppTab } from './Header'
 
 interface ContentPageProps {
@@ -55,10 +57,29 @@ function ContactStrip({ onExplore }: { onExplore: () => void }) {
 }
 
 function ProjectPage({ onExplore }: { onExplore: () => void }) {
+  const mediaState = useMediaState()
+  // A hero video wins when one is committed or chosen in this browser; otherwise
+  // the developer's boulevard render stays as the backdrop.
+  const hero = mediaForSlot('hero', mediaState)[0]
+  const heroVideo = hero?.kind === 'video' ? hero : undefined
+
   return (
     <div className="content-inner">
-      <section className="content-hero">
-        <img src={asset('/assets/home/hero-perspective.jpg')} alt="Serene Heights Lahore architectural perspective" />
+      <section className={`content-hero${heroVideo ? ' content-hero--video' : ''}`}>
+        {heroVideo ? (
+          <video
+            src={heroVideo.src}
+            poster={heroVideo.poster}
+            autoPlay
+            muted
+            loop
+            playsInline
+            preload="metadata"
+            aria-label={heroVideo.title}
+          />
+        ) : (
+          <img src={asset('/assets/home/hero-perspective.jpg')} alt="Serene Heights Lahore architectural perspective" />
+        )}
         <div className="content-hero-overlay" />
         <div className="content-hero-copy">
           <p className="eyebrow eyebrow--gold">
@@ -136,6 +157,8 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
           ))}
         </div>
       </section>
+
+      <MediaGallery />
 
       <PublicProgressTimeline />
 

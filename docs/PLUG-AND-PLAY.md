@@ -20,7 +20,8 @@ src/lib/tenant.ts                     ← schema, defaults, loading, overrides
   "accent": "#e3bd79",                 // gold CTAs / highlights (any #rrggbb)
   "logo": "/assets/brand/logo-white.png",
   "features": {                        // feature flags (see below)
-    "crm": true, "inventory": true, "cameras": true, "nexora": true, "leads": true
+    "crm": true, "inventory": true, "cameras": true, "nexora": true, "leads": true,
+    "xray": true, "drive": true, "media": true, "tvc": true
   },
   "crm": { "defaultConnector": "zameen", "label": "Demo connector" },
   "nexora": { "url": "", "enabled": true },
@@ -37,7 +38,7 @@ src/lib/tenant.ts                     ← schema, defaults, loading, overrides
 | --- | --- |
 | `accent` | Drives `--gold`, `--gold-strong`, `--gold-soft`; invalid values fall back to the default gold. |
 | `logo` | Absolute URL, `data:` URI, or a path served from `public/`. |
-| `features` | Each maps to a UI surface; off hides it cleanly. |
+| `features` | `crm`, `inventory`, `cameras`, `nexora`, `leads`, `xray`, `drive`, `media`, `tvc` (all default `true`). Each maps to a UI surface; off hides it cleanly. |
 | `cameras[].kind` | `demo` · `hls` · `mp4` · `iframe` · `image`; paste stream URL in `url`. |
 | `nexora.url` | Empty = built-in demo answers. |
 

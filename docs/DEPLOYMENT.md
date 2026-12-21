@@ -43,6 +43,7 @@ When the run shows green, open the live URL (hard-refresh once if the old bundle
 | App bundle (JS, CSS, fonts, baked data) | `src/` → `dist/assets/*` | `./assets/*` |
 | Official images, logos, renders | `public/assets/…` | `./assets/…` |
 | Sanctioned plan sheets (24 PNGs) | `public/assets/plans/level-01.png … level-24.png` | `./assets/plans/…` |
+| TVC tour stills + poster (48 JPEGs) | `public/assets/tvc/frames/frame-01.jpg … frame-48.jpg`, `public/assets/tvc/poster.jpg` | `./assets/tvc/…` |
 | Source PDFs | `public/assets/docs/` | `./assets/docs/…` |
 | Tenant / plug-and-play config | `public/tenant.json` | `./tenant.json` |
 | Sample tenant | `public/tenants/sample-residence.json` | `?tenant=sample-residence` |
@@ -51,7 +52,7 @@ When the run shows green, open the live URL (hard-refresh once if the old bundle
 
 The app has **no backend**. Selections, team-mode session, inventory edits, leads and CRM sync log exist only in the visitor's browser:
 
-- Project/twin state: `localStorage` key `serene-heights-demo-v1` (schema `version: 5`).
+- Project/twin state: `localStorage` key `serene-heights-demo-v1` (schema `version: 6`).
 - Admin overrides: `localStorage` key `serene-heights-tenant-v1`.
 - Nexora endpoint for the session: `sessionStorage` key `serene-nexora-url`.
 

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import './App.css'
 import { Header, type AppTab } from './components/Header'
 import { ContentPage } from './components/ContentPages'
@@ -16,6 +16,9 @@ import { CrmModal } from './components/CrmModal'
 import { NexoraModal } from './components/NexoraModal'
 import { AdminModal } from './components/AdminModal'
 import { PlanViewer } from './components/PlanViewer'
+import { TvcTour } from './components/TvcTour'
+import { AvailabilityBoard, StockChip } from './components/AvailabilityBoard'
+import { DriveHud } from './components/DriveHud'
 import { useTenant } from './lib/tenant'
 import { GpuFallback, SceneErrorBoundary, supportsWebGL } from './three/GpuFallback'
 import { useProjectStore } from './store/useProjectStore'
@@ -36,6 +39,26 @@ export default function App() {
   const stageView = useProjectStore((state) => state.stageView)
   const adminOpen = useProjectStore((state) => state.adminOpen)
   const setStageView = useProjectStore((state) => state.setStageView)
+  const driveMode = useProjectStore((state) => state.driveMode)
+  const stopDrive = useProjectStore((state) => state.stopDrive)
+  const setXray = useProjectStore((state) => state.setXray)
+  const tour3d = useProjectStore((state) => state.tour3d)
+  // On the tour stage the 3D canvas is normally parked; "3D behind" brings it
+  // back as the plate turns translucent, so the real tower shows through.
+  const sceneVisible = stageView === '3d' || (stageView === 'tour' && tour3d)
+
+  // Esc leaves drive mode; the vehicle HUD says so, so make it true.
+  useEffect(() => {
+    if (!driveMode) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        stopDrive()
+        setXray('off')
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [driveMode, stopDrive, setXray])
 
   const goExplore = () => setActiveTab('explorer')
 
@@ -44,8 +67,15 @@ export default function App() {
       <Header activeTab={activeTab} onTabChange={setActiveTab} onOpenNexora={() => setNexoraOpen(true)} />
 
       {activeTab === 'explorer' ? (
-        <main className={`stage${stageView === '2d' ? ' stage--plan' : ''}`}>
-          <div className={stageView === '2d' ? 'stage-view is-hidden' : 'stage-view'} aria-hidden={stageView === '2d'}>
+        <main
+          className={`stage${stageView === '2d' ? ' stage--plan' : ''}${
+            stageView === 'tour' ? ' stage--tour' : ''
+          }`}
+        >
+          <div
+            className={sceneVisible ? 'stage-view' : 'stage-view is-hidden'}
+            aria-hidden={!sceneVisible}
+          >
             {webglReady ? (
               <SceneErrorBoundary>
                 <Suspense fallback={<div className="stage-loading">Preparing the tower…</div>}>
@@ -61,17 +91,30 @@ export default function App() {
               <PlanViewer onClose={() => setStageView('3d')} />
             </div>
           )}
+          {stageView === 'tour' && <TvcTour />}
           <div className="stage-shade stage-shade--top" aria-hidden="true" />
           <div className="stage-shade stage-shade--bottom" aria-hidden="true" />
-          <div className={`stage-watermark${selectedFloorId ? ' is-hidden' : ''}`} aria-hidden="true">
+          <div
+            className={`stage-watermark${selectedFloorId || stageView !== '3d' ? ' is-hidden' : ''}`}
+            aria-hidden="true"
+          >
             <span>{tenant.brandName}</span>
             <small>{tenant.productName} · interactive 3D</small>
           </div>
-          <LeftPanel />
-          <RightRail />
-          <MobileLevelBar />
-          <StageToolbar />
-          {stageView === '3d' && <HoverCard />}
+          {/* The tour is a full-bleed layer with its own controls; the floating
+              rails would sit on top of the film. */}
+          {stageView !== 'tour' && (
+            <>
+              <LeftPanel />
+              <RightRail />
+              <MobileLevelBar />
+              <StageToolbar />
+            </>
+          )}
+          {stageView === '3d' && !driveMode && <HoverCard />}
+          {stageView === '3d' && !driveMode && <AvailabilityBoard />}
+          {stageView === '3d' && !driveMode && <StockChip />}
+          {stageView === '3d' && driveMode && <DriveHud />}
           {stageView === '3d' && (
             <p className="map-credit">
               Gulberg context © OpenStreetMap contributors · ODbL 1.0

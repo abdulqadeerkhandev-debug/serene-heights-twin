@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import {
   Bell,
   BookOpen,
+  Clapperboard,
   BrainCircuit,
   Building2,
   Camera,
+  Car,
   Check,
   Code2,
   Copy,
@@ -12,7 +14,9 @@ import {
   Download,
   Eye,
   FileJson,
+  Film,
   KeyRound,
+  Layers,
   Lock,
   Paintbrush,
   RotateCcw,
@@ -152,6 +156,10 @@ export function AdminModal() {
     { id: 'crm', label: 'CRM & leads workspace', blurb: 'Team workspace, lead capture, CRM sync connector.', icon: Database },
     { id: 'inventory', label: 'Inventory workspace', blurb: 'Unit table, status edits and publish approvals.', icon: Building2 },
     { id: 'leads', label: 'Enquiry button', blurb: '“Enquire” call to action for visitors.', icon: Bell },
+    { id: 'xray', label: 'X-ray & stock board', blurb: 'See through the tower; “which floor has how many left”.', icon: Layers },
+    { id: 'drive', label: 'Drive mode', blurb: 'Keyboard car walkthrough and the car lift into the decks.', icon: Car },
+    { id: 'media', label: 'Project media', blurb: 'Client video and images on the project pages.', icon: Film },
+    { id: 'tvc', label: 'TVC tour', blurb: 'The developer’s launch film, shot by shot, on the stage.', icon: Clapperboard },
   ]
 
   return (

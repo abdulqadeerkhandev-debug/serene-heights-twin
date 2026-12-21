@@ -28,6 +28,14 @@ export interface TenantFeatures {
   cameras: boolean
   nexora: boolean
   leads: boolean
+  /** X-ray: see through the envelope to the unit stack. */
+  xray: boolean
+  /** Drive mode: keyboard vehicle walkthrough and the car lift. */
+  drive: boolean
+  /** Client media: video and image uploads on the project pages. */
+  media: boolean
+  /** TVC tour: the developer's launch film as a chaptered stage view. */
+  tvc: boolean
 }
 
 export interface TenantConfig {
@@ -62,7 +70,7 @@ export const DEFAULT_TENANT: TenantConfig = {
   pageTitle: 'Serene Heights Lahore · 3D Sales Gallery',
   accent: '#e3bd79',
   logo: '/assets/brand/logo-white.png',
-  features: { crm: true, inventory: true, cameras: true, nexora: true, leads: true },
+  features: { crm: true, inventory: true, cameras: true, nexora: true, leads: true, xray: true, drive: true, media: true, tvc: true },
   crm: { defaultConnector: 'zameen', label: 'Demo connector' },
   nexora: { url: '', enabled: true },
   cameras: [

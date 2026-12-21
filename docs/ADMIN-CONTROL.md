@@ -15,8 +15,12 @@ The **Admin** panel is the control room for the gallery itself. It lives in the 
 | **CRM & leads workspace** | the Team workspace (leads, CRM sync, connector status) |
 | **Inventory workspace** | the Inventory table and status edits |
 | **Enquiry button** | the visitor “Enquire” call to action |
+| **X-ray & stock board** | the X-ray cycle and the “which floor has how many left” board |
+| **Drive mode** | the keyboard car walkthrough and the car lift into the decks |
+| **Project media** | client video and images on the project pages |
+| **TVC tour** | the launch-film stage view, its toolbar button and its poster |
 
-Every switch is read live: turning Nexora off removes the chip from the header for this browser at once, and the exported config records the new value.
+Every switch is read live: turning Nexora off removes the chip from the header for this browser at once, and the exported config records the new value. TVC tour off removes the `TVC tour` button and falls back to the 3D tower if the tour was open. Only HOD, Director and CEO can flip switches; lower roles see the values.
 
 ### Branding
 

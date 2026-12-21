@@ -11,7 +11,11 @@
     "inventory": true,
     "cameras": true,
     "nexora": true,
-    "leads": true
+    "leads": true,
+    "xray": true,
+    "drive": true,
+    "media": true,
+    "tvc": true
   },
   "crm": {
     "defaultConnector": "zameen",
