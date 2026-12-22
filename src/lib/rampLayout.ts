@@ -30,26 +30,42 @@ import { FLOORS } from '../data/project'
  * issues a ramp setting-out drawing, change `RAMP` here and the geometry, the
  * physics, the camera, the HUD and the massing illustration all follow.
  *
- * A lap is two 21 m flights and two 3.4 m-radius hairpins — 63.4 m, gaining
- * 2.7 m, a 4.3% grade. That is gentle for a car, and correct for a helix: one
- * turn must clear the deck below, so the grade follows from the radius.
+ * A lap is two 21 m flights joined by two hairpins, each as wide as half the
+ * lane spacing (2.05 m) because that is the only radius that closes a 180° turn
+ * between parallel lanes. A lap is therefore 54.9 m; the first ten laps gain
+ * 2.83 m each (the sanctioned 28.3 m up to the L08 slab), the nine above gain
+ * 2.7 m each, and the grades fall between 4.9% and 5.2% — gentle for a car.
  * Everything is metres in the site frame: `x` along the boulevard, `z` into the
  * plot, `y` up.
  */
 
+/** Centre line of the southbound lane, nearest the plot boundary. */
+const LANE_A = -45.3
+/** Centre line of the northbound lane, against the building's west wall. */
+const LANE_B = -41.2
+
 export const RAMP = {
   /** Centre line of the southbound lane, nearest the plot boundary. */
-  laneA: -45.3,
+  laneA: LANE_A,
   /** Centre line of the northbound lane, against the building's west wall. */
-  laneB: -41.2,
+  laneB: LANE_B,
   /** Half-width of a drivable lane. Two 3.4 m lanes. */
   laneHalf: 1.7,
   /** Front end of the flights: where the car joins at grade. */
   zFront: 10.5,
   /** Rear end of the flights: the back turning head. */
   zBack: -10.5,
-  /** Radius of the hairpin at each end. */
-  headRadius: 3.4,
+  /**
+   * Radius of the hairpin at each end.
+   *
+   * This is not a free choice. A 180° turn joining two parallel lanes whose
+   * centre lines are `d` apart can only have radius `d / 2`: a larger arc
+   * reaches the flight end off to one side and leaves a lateral jump at each
+   * tangent point, which tears the swept ribbon and kinks the driven curve. The
+   * two 3.4 m lanes fill 6.8 m of the 8 m strip, so `d` is 4.1 m and the heads
+   * are 2.05 m. Deriving it here makes the loop closed by construction.
+   */
+  headRadius: (LANE_B - LANE_A) / 2,
   /** Height of the guard parapet. */
   wallHeight: 0.95,
 } as const
@@ -97,19 +113,38 @@ export const LAPS_ABOVE_FIRST = Math.max(0, Math.round((SHAFT_TOP_Y - Y_FIRST_DE
 /** Total laps from the forecourt to L17. */
 export const LAPS_TOTAL = LAPS_TO_FIRST + LAPS_ABOVE_FIRST
 
-/** Grade of the climb, in percent. Shown in the HUD. */
-export const RAMP_GRADE = (DECK_RISE / LAP) * 100
+/**
+ * Rise gained by the first run, from the forecourt to the L08 deck.
+ *
+ * This is *not* `DECK_RISE`. The sanctioned heights put the top of the L08 slab
+ * at 28.36 m, and 10 laps at exactly 2.7 m only reach 27.06 m — 1.3 m short, so
+ * the car would arrive below the deck and pop up onto it. Holding the lap count
+ * and solving for the rise instead makes every landing fall exactly on its slab:
+ * 2.83 m per lap, a 5.2% grade, against 2.7 m and 4.9% for every run above.
+ */
+const FIRST_RISE = (Y_FIRST_DECK - RAMP_BASE_Y) / LAPS_TO_FIRST
+
+/** Grade of the first run off the forecourt, in percent. Quoted in the HUD. */
+export const RAMP_GRADE = (FIRST_RISE / LAP) * 100
+
+/** Grade of the runs between parking decks, in percent. */
+export const RAMP_GRADE_UPPER = (DECK_RISE / LAP) * 100
+
+/** Arc length of the run up to the first parking deck. */
+const S_FIRST = LAPS_TO_FIRST * LAP
 
 /** Height of the ramp surface at arc length `s` from the portal. */
 export function rampYAt(s: number): number {
   if (s <= 0) return RAMP_BASE_Y
-  return Math.min(SHAFT_TOP_Y, RAMP_BASE_Y + (s / LAP) * DECK_RISE)
+  if (s <= S_FIRST) return RAMP_BASE_Y + (s / LAP) * FIRST_RISE
+  return Math.min(SHAFT_TOP_Y, Y_FIRST_DECK + ((s - S_FIRST) / LAP) * DECK_RISE)
 }
 
 /** Arc length at which the ramp passes height `y`. */
 export function sAtHeight(y: number): number {
   if (y <= RAMP_BASE_Y) return 0
-  return ((y - RAMP_BASE_Y) / DECK_RISE) * LAP
+  if (y <= Y_FIRST_DECK) return ((y - RAMP_BASE_Y) / FIRST_RISE) * LAP
+  return S_FIRST + ((y - Y_FIRST_DECK) / DECK_RISE) * LAP
 }
 
 /** The arc length at which a deck's landing sits: a whole number of laps. */

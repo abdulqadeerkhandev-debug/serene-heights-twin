@@ -9188,11 +9188,12 @@
 /* Axonometric massing illustration                                     */
 /* ------------------------------------------------------------------ */
 
-/* The 2D stage is now two parts: the sanctioned sheet for the level you picked,
-   and this axonometric of the whole stack beside it. The stage already sits
-   between two rails, so the massing column only appears where there is room
-   for it without starving the drawing; narrower windows keep the sheet alone
-   (the same illustration still lives on the project page and in the rail). */
+/* The 2D stage is two parts: the sanctioned sheet for the level you picked, and
+   this axonometric of the whole stack beside it. The two rails take ~730px off
+   the stage, so the column only appears on screens wide enough to leave the
+   sheet its readable width (below ~520px the plan hides its unit labels). Under
+   that, the illustration still lives in the right rail and on the project page,
+   and the 2D stage keeps the drawing at full size. */
 .stage-plan--split {
   gap: 14px;
 }
@@ -9200,16 +9201,22 @@
 .stage-plan__sheet {
   display: flex;
   flex: 1;
-  min-width: 0;
+  min-width: 540px;
 }
 
 .stage-plan__massing {
   display: none;
-  flex: 0 0 358px;
+  /* Top-aligned: the card follows the drawing's own aspect ratio instead of
+     stretching to the stage's full height and leaving the tower floating in
+     empty card below and above. */
+  align-items: flex-start;
+  /* Grows with the window so the level detail stays readable, but never so far
+     that the sanctioned sheet loses its unit labels. */
+  flex: 0 0 clamp(344px, 23vw, 430px);
   min-width: 0;
 }
 
-@media (min-width: 1520px) {
+@media (min-width: 1680px) {
   .stage-plan__massing {
     display: flex;
   }
@@ -9359,6 +9366,7 @@
 
 .massing--compact .massing__svg {
   height: 232px;
+  min-height: 0;
   flex: none;
   padding: 4px 2px;
 }
@@ -9375,6 +9383,13 @@
 @media (max-width: 1280px) {
   .stage-plan--split {
     flex-direction: column;
+  }
+
+  /* Stacked: the sheet takes the full width and the drawing scrolls, so the
+     min-width that protects the labels on a wide screen would only force a
+     horizontal overflow here. */
+  .stage-plan__sheet {
+    min-width: 0;
   }
 
   .stage-plan__massing .massing__legend {
@@ -9399,10 +9414,18 @@
 
 .data-status-media--massing .massing {
   flex: 1;
+  min-height: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
+}
+
+/* The card sits in a two-column grid, so its height follows the copy beside it.
+   Clamp the drawing, then let it centre in whatever room is left. */
+.data-status-media--massing .massing__svg {
+  max-height: 460px;
+  min-height: 0;
 }
 
 .data-status-media--massing .data-status-media-cap {

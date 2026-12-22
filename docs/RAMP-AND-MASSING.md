@@ -54,10 +54,10 @@ If the developer issues a ramp setting-out drawing, change `RAMP` in `src/lib/ra
 | Lanes (centre line) | `laneA` −45.3 (southbound), `laneB` −41.2 (northbound) |
 | Lane half-width | 1.7 m (two 3.4 m lanes) |
 | Flights | `zFront` 10.5 → `zBack` −10.5 (21 m each) |
-| Hairpin radius | `headRadius` 3.4 m |
-| Lap | `2 × RUN + 2 × HEAD` ≈ 63.4 m |
-| Rise per lap | 2.7 m (`DECK_RISE`, the L08–L17 floor height) |
-| **Grade** | **≈ 4.3 %** (`RAMP_GRADE`) |
+| Hairpin radius | **2.05 m — derived, not chosen**: half the 4.1 m lane separation |
+| Lap | `2 × RUN + 2 × HEAD` ≈ 54.9 m |
+| Rise per lap | 2.83 m for the first ten laps, 2.7 m above (`DECK_RISE`) |
+| **Grade** | **≈ 5.2 % below L08, ≈ 4.9 % above** (`RAMP_GRADE`, `RAMP_GRADE_UPPER`) |
 | Guard parapet | 0.95 m (`wallHeight`) |
 | Base | `RAMP_BASE_Y` 0.06 (wheel height on the forecourt) |
 | Portal (at grade) | `PORTAL` = (`laneB`, `zFront`) |
@@ -66,6 +66,10 @@ If the developer issues a ramp setting-out drawing, change `RAMP` in `src/lib/ra
 | Laps L08 → L17 | `LAPS_ABOVE_FIRST` |
 
 One lap gains one deck. `loopPointAt(s)` walks south down the east lane, round the back hairpin, north up the west lane and round the front hairpin, so every lap starts and ends at the same portal — which is why the exit onto each deck is the same opening in the west wall.
+
+The hairpin radius is not a style choice. Joining two parallel lanes whose centre lines are `d` apart with a 180° turn only closes at `r = d / 2`; any larger arc meets the flight ends to one side and leaves a lateral jump at each tangent point. A 3.4 m radius against the 4.1 m lane separation left a 1.35 m step at every flight end, which tore the swept ribbon and put a kink in the car's curve. `headRadius` is therefore derived from the lane centres in `rampLayout.ts`, so the loop is closed by construction and the invariant can be tested (`worstJump` ≈ 0 at all four boundaries).
+
+The lane separation also bounds the head size: the 8 m strip carries two 3.4 m lanes, so the heads are 2.05 m, the first ten laps gain 2.83 m each to reach the sanctioned 28.36 m L08 slab exactly (2.7 m × 10 = 27.06 m came up 1.3 m short), and the nine above gain 2.7 m each. Every landing is checked to sit on its slab to floating-point accuracy.
 
 `climbPath()` in `src/lib/ramp.ts` samples that same loop into the Catmull-Rom curve the car follows, so the car is always on the surface you can see.
 
@@ -88,7 +92,9 @@ The explorer describes the building two ways, on purpose:
 
 The illustration is hand-rolled plain SVG with an orthographic projection — no GPU, no canvas, no dependency. That matters twice: it renders on the locked-down machines where WebGL is off and the 3D stage falls back to a notice, and it prints.
 
-Every number in it is read from the same modules as the 3D stage (`FLOORS`, `street.ts`, `rampLayout.ts`), so it cannot drift. The copy beside the sheet is a working diagram: hovering a level names it, clicking it selects that floor everywhere else in the gallery. The compact copy in the rail and the one on the project page are read-only illustrations (`interactive={false}`), so they add no tab stops to those panels.
+Every number in it is read from the same modules as the 3D stage (`FLOORS`, `street.ts`, `rampLayout.ts`), so it cannot drift. The copy beside the sheet is a working diagram: hovering a level names it, clicking it selects that floor everywhere else in the gallery.
+
+Keyboard behaviour is one tab stop, not twenty-four. Inside it, `↑`/`→` and `↓`/`←` walk the levels, `Home`/`End` jump to L01 and L24, and `Enter` or `Space` opens the level you are on — so the diagram does not become a second 24-row list to tab through next to the level rail. The compact copy in the right rail and the one on the project page are read-only (`interactive={false}`) and expose nothing to the keyboard; for assistive tech the interactive copy is a labelled group of 24 buttons rather than a single image, because an `img` role would hide the levels from screen readers entirely.
 
 The elevation treatment follows the film rather than a generic box:
 

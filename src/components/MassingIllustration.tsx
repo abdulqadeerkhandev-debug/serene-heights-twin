@@ -544,6 +544,23 @@ export function MassingIllustration({
   const shown = hovered ?? selectedFloorId
   const shownLevel = shown ? LEVELS.find((level) => level.id === shown) : undefined
 
+  // Roving tabindex: the stack is one stop in the tab order, then the arrow
+  // keys walk up and down it. Twenty-four separate stops inside a diagram that
+  // sits beside a 24-row level list would just be a second list to tab through.
+  const rovingId =
+    selectedFloorId && LEVELS.some((level) => level.id === selectedFloorId)
+      ? selectedFloorId
+      : LEVELS[0].id
+
+  const moveFocus = (event: KeyboardEvent<SVGGElement>, delta: number) => {
+    const index = LEVELS.findIndex((level) => level.id === event.currentTarget.dataset.level)
+    if (index < 0) return
+    const next = LEVELS[(index + delta + LEVELS.length) % LEVELS.length]
+    const svg = event.currentTarget.ownerSVGElement
+    svg?.querySelector<SVGGElement>(`[data-level="${next.id}"]`)?.focus()
+    selectFloor(next.id)
+  }
+
   const plate = boxFaces(-TOWER_HALF_WIDTH, TOWER_HALF_WIDTH, -TOWER_HALF_DEPTH, TOWER_HALF_DEPTH, -1.1, 0)
 
   return (
@@ -551,10 +568,12 @@ export function MassingIllustration({
       <svg
         className="massing__svg"
         viewBox={`${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}`}
-        role="img"
+        /* A role="img" container hides its whole subtree from assistive tech, so
+           the interactive copy has to be a labelled group of buttons instead. */
+        role={interactive ? 'group' : 'img'}
         aria-label={
           interactive
-            ? 'Interactive axonometric of the 24-level tower, its boulevard frontage and the car ramp. Hover a level to name it, click to open it.'
+            ? 'Axonometric of the 24-level tower, its boulevard frontage and the car ramp. One tab stop; arrow keys walk the levels, Enter opens one.'
             : 'Axonometric of the 24-level tower, its boulevard frontage and the car ramp.'
         }
         preserveAspectRatio="xMidYMid meet"
@@ -626,7 +645,8 @@ export function MassingIllustration({
               {...(interactive
                 ? {
                     role: 'button',
-                    tabIndex: 0,
+                    tabIndex: level.id === rovingId ? 0 : -1,
+                    'data-level': level.id,
                     'aria-label': `${level.code} ${level.name}, ${level.height.toFixed(1)} metres high`,
                     'aria-pressed': picked,
                     onPointerEnter: () => setHovered(level.id),
@@ -640,6 +660,28 @@ export function MassingIllustration({
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault()
                         selectFloor(level.id)
+                        return
+                      }
+                      if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
+                        event.preventDefault()
+                        moveFocus(event, 1)
+                      } else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
+                        event.preventDefault()
+                        moveFocus(event, -1)
+                      } else if (event.key === 'Home') {
+                        event.preventDefault()
+                        const first = LEVELS[0]
+                        event.currentTarget.ownerSVGElement
+                          ?.querySelector<SVGGElement>(`[data-level="${first.id}"]`)
+                          ?.focus()
+                        selectFloor(first.id)
+                      } else if (event.key === 'End') {
+                        event.preventDefault()
+                        const last = LEVELS[LEVELS.length - 1]
+                        event.currentTarget.ownerSVGElement
+                          ?.querySelector<SVGGElement>(`[data-level="${last.id}"]`)
+                          ?.focus()
+                        selectFloor(last.id)
                       }
                     },
                   }
