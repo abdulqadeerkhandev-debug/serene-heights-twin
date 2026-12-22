@@ -16,7 +16,7 @@ The **Admin** panel is the control room for the gallery itself. It lives in the 
 | **Inventory workspace** | the Inventory table and status edits |
 | **Enquiry button** | the visitor “Enquire” call to action |
 | **X-ray & stock board** | the X-ray cycle and the “which floor has how many left” board |
-| **Drive mode** | the keyboard car walkthrough and the car lift into the decks |
+| **Drive mode** | the keyboard car walkthrough and the switchback ramp up into the decks |
 | **Project media** | client video and images on the project pages |
 | **TVC tour** | the launch-film stage view, its toolbar button and its poster |
 

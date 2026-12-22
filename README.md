@@ -15,6 +15,8 @@ Every push to `main` rebuilds and republishes the site — all viewers get the n
 | --- | --- |
 | **3D explorer** | 24-level tower modelled to the sanctioned drawings (94′ × 256′ hall), hover/click floors and units, real Gulberg context (380 OSM footprints, Main Boulevard → Liberty → Kalma Chowk, 11 labelled landmark towers), animated traffic |
 | **2D plan view** | Grayscale sanctioned sheets per level with clickable per-unit hotspots: area, dimensions and availability — the "shop square feet" view buyers ask for |
+| **3D massing illustration** | An axonometric of the whole object beside the sheet: the 94′ × 256′ hall, all 24 levels at drawn heights, the real boulevard cross-section and the ramp volume. Plain SVG, so it also renders (and prints) where WebGL is off; hovering names a level, clicking opens it |
+| **Street & car ramp** | The film's geography modelled to a single cross-section: Main Boulevard with a planted median, both service roads, the 46′ entrance and canopy, then a switchback ramp in the west strip that a car drives up one deck per lap (≈4.3 % grade) |
 | **TVC tour** | The developer's launch film as a third stage view: 48 baked stills, 8 chapters, a chaptered poster, keyboard stepping, fullscreen, and **3D behind** — the film as a translucent plate over the live tower, camera posed per shot |
 | **Unit detail** | Code, type, area, printed dimensions, floor, indicative price basis, enquiry CTA |
 | **Client vs Team** | Public “Status on request” for hidden units; five team roles (Sales, Floor, HOD, Director, CEO) with an HOD+ approval step before a hidden status goes public |
@@ -41,13 +43,14 @@ No backend, no API keys, no environment variables.
 
 1. **Explore 3D** — drag to orbit, scroll to zoom; click a floor on the tower or in the Levels rail. Hover for floor IDs.
 2. **Inspect a level** — the right rail shows the level, unit cards and a compact sanctioned-plan preview.
-3. **2D plan** — use the **3D tower / 2D plan** switch at the bottom; click hotspots to read each unit's area and dimensions on the drawing.
-4. **TVC tour** — the same switch has **TVC tour**: play the launch film shot by shot, jump by chapter, press `3` on a WebGL device to see the tower live behind the frame.
-5. **Team mode** — **Team** (top right) → PIN **`2468`**. Edit a status, hide a unit, then switch to **Client** to see “Status on request”.
-6. **Publishing approval** — as Sales, publishing a hidden unit raises a pending request; HOD/Director/CEO approve it.
-7. **Workspace** — open the CRM workspace, submit an enquiry, watch it appear as a lead and move stages.
-8. **Admin** — Team mode → **Admin**: flip Nexora or cameras off/on, change the accent, set the Nexora URL, edit camera sources, then **Export tenant.json**.
-9. **Reset** — Inventory → **Reset demo** restores the seed.
+3. **2D plan** — use the **3D tower / 2D plan** switch at the bottom; click hotspots to read each unit's area and dimensions on the drawing. On a wide screen the axonometric massing sits beside the sheet — click a level in it to open that floor.
+4. **Drive up** — turn on drive mode and follow the boulevard to the canopy, then the ramp at the west end: `E` climbs one deck, `Q` descends one.
+5. **TVC tour** — the same switch has **TVC tour**: play the launch film shot by shot, jump by chapter, press `3` on a WebGL device to see the tower live behind the frame.
+6. **Team mode** — **Team** (top right) → PIN **`2468`**. Edit a status, hide a unit, then switch to **Client** to see “Status on request”.
+7. **Publishing approval** — as Sales, publishing a hidden unit raises a pending request; HOD/Director/CEO approve it.
+8. **Workspace** — open the CRM workspace, submit an enquiry, watch it appear as a lead and move stages.
+9. **Admin** — Team mode → **Admin**: flip Nexora or cameras off/on, change the accent, set the Nexora URL, edit camera sources, then **Export tenant.json**.
+10. **Reset** — Inventory → **Reset demo** restores the seed.
 
 Team PIN `2468` and all buyer names/notes are demo-only; there is no real authentication yet.
 
@@ -112,6 +115,11 @@ src/data/crm.ts             Connectors, seed leads
 src/three/Scene.tsx         Canvas, camera rig, site context
 src/three/Tower.tsx         True-scale tower geometry per level/unit
 src/three/GulbergContext.tsx Real-city massing, roads, labels
+src/three/Ramp.tsx          Switchback ramp ribbon, parapets, portal
+src/lib/street.ts           Boulevard cross-section shared by scene, ramp and illustration
+src/lib/rampLayout.ts       Ramp arithmetic and loop (no three.js)
+src/lib/ramp.ts             The driven ramp curve
+src/components/MassingIllustration.tsx Axonometric massing (SVG)
 src/components/TvcTour.tsx  TVC tour overlay (poster, chapters, 3D-behind plate)
 src/components/             Header, rails, PlanViewer, Inventory, CRM, Admin, Nexora, pages
 src/lib/tenant.ts           Tenant config + overrides (useTenant)

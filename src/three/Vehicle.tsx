@@ -2,57 +2,51 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
-import { stackItemFor } from './Tower'
 import { driveInput, setDriveCommandHandler, setDriveHud, type DriveCommand } from '../lib/drive'
 import { useProjectStore } from '../store/useProjectStore'
 import { FLOORS } from '../data/project'
+import { ENTRANCE, LANES, NEAR_SERVICE, TOWER_HALF_DEPTH } from '../lib/street'
+import {
+  DECK_LANDING,
+  LAPS_TO_FIRST,
+  RAMP,
+  RAMP_BASE_Y,
+  RAMP_GRADE,
+  climbPath,
+  deckTopY,
+  inRampApron,
+} from '../lib/ramp'
 
 /**
  * Vehicle walkthrough.
  *
- * The visitor drives a car along Gulberg Main Boulevard, turns into the
- * driveway, rolls under the illuminated canopy and into the glass car lift at
- * the centre of the frontage. The lift rises up the tower and lets the car out
- * onto each parking deck (L08–L17) in turn.
+ * The visitor drives a car along the near service road in front of the site,
+ * turns through the 46′ kerb cut, and rolls across the forecourt to the ramp
+ * at the west end. Pressing E drives the car up the switchback into the
+ * parking stack — one run from the forecourt to L08, then deck by deck to
+ * L17 — and Q brings it back down. The climb samples the same loop the ramp
+ * geometry is swept from, so the car is always on the surface you can see.
  *
  * Physics is a small kinematic bicycle model — enough for believable steering
- * and braking without a physics engine. The lift is an animated vertical move
- * between the real modelled heights of the stacked levels, so every landing is
- * exactly on the deck floor.
+ * and braking without a physics engine.
  *
  * Heading convention: `heading = 0` faces +z, `rotation.y = heading`, and
  * increasing heading turns left. Forward is (sin h, 0, cos h).
  */
 
-/* Site constants shared with Scene.tsx / Tower.tsx */
-const ROAD_Z = 29
-const ROAD_HALF = 4.2
-const DRIVEWAY_HALF = 1.7
-/**
- * Car-lift shaft. In this walkthrough it is a glass lift standing in the
- * forecourt at the centre of the frontage, and at every parking deck it serves
- * the drive aisle along the open boulevard face. (Illustrative — the sanctioned
- * drawings show the parking decks and ramp but no car-lift shaft, so the lift is
- * an explicit walkthrough device, not a claim about the built scheme.)
- *
- * World frame: the tower's boulevard face is at z = +14.33, the forecourt and
- * canopy run out to the kerb at z ≈ 23.2, and Main Boulevard is z = 24.8–33.2.
- */
-export const SHAFT_Z = 17.6
-/**
- * Parking-deck geometry. Parked cars fill the back and middle rows (z ≈ −8.8
- * and 0), leaving the front half of the deck (z from ≈ 2.5 to the slab edge at
- * 14.33) as the drive aisle. The lift lands at the centre of the open frontage,
- * so the car drives straight out into the aisle and can turn either way.
- */
-const DECK_AISLE_Z = 9.0
-const DECK_AISLE_HALF = 4.0
-/** Where the car sits in the lift when the lift is at deck level. */
-const DECK_LIFT_Z = 9.0
-/** Half-size of the bay the car must be inside before the lift will move. */
-const LIFT_BAY_X = 3.0
-const LIFT_BAY_Z = 3.1
-const DECK_X_MIN = -36.2
+/* Site constants, all taken from the shared street section in `lib/street.ts` */
+const ROAD_Z = LANES.nearServiceOuter
+const ROAD_LOW = NEAR_SERVICE.from + 0.5
+const ROAD_HIGH = NEAR_SERVICE.to - 0.5
+/** The 46′ entrance from the film: the kerb cut the car turns through. */
+const DRIVEWAY_HALF = ENTRANCE.halfWidth - 0.6
+
+/** Parking-deck drive aisle: mid-depth of the open frontage, clear of the parked rows. */
+const DECK_AISLE_Z = 8.4
+const DECK_AISLE_HALF = 3.6
+/** Where the car leaves the ramp onto a deck. */
+const DECK_BAY_X = DECK_LANDING.x
+const DECK_X_MIN = -36.6
 const DECK_X_MAX = 36.2
 
 const ACCEL = 7.4
@@ -64,11 +58,11 @@ const MAX_REVERSE = 4.5
 const WHEELBASE = 2.65
 const MAX_STEER = 0.58
 const DECK_MAX_STEER = 0.82
-const LIFT_SECONDS = 2.4
-const ENTER_SECONDS = 1.1
-const EXIT_SECONDS = 1.5
 
-type LiftPhase = 'idle' | 'entering' | 'lifting' | 'alighting'
+/** Ramp climbing speed: the first run to L08 is the long one. */
+const CLIMB_RISE_RATE = 4.2
+
+type RampPhase = 'idle' | 'climbing'
 
 interface DriveState {
   x: number
@@ -78,18 +72,12 @@ interface DriveState {
   speed: number
   steer: number
   levelId: string | null
-  phase: LiftPhase
+  phase: RampPhase
   phaseT: number
-  fromX: number
-  fromZ: number
-  fromY: number
-  fromHeading: number
-  toX: number
-  toZ: number
-  toY: number
-  toHeading: number
+  /** The active climb or descent curve. */
+  climb: THREE.CatmullRomCurve3 | null
+  climbDuration: number
   targetLevel: string | null
-  returning: boolean
   cameraMode: 'chase' | 'bonnet'
   camPos: THREE.Vector3
   camLook: THREE.Vector3
@@ -101,10 +89,9 @@ interface DriveState {
 const PARKING_LEVELS = FLOORS.filter((floor) => floor.zone === 'parking').map((floor) => floor.id)
 
 export function deckTop(levelId: string | null): number {
-  const item = stackItemFor(levelId)
-  // ParkingDeck draws its structural slab from y=0 to y=0.26, so the tyres sit on
-  // top of it. At ground level the forecourt paving sits at y = 0.06.
-  return item ? item.y + 0.26 : 0.06
+  // ParkingDeck draws its structural slab from y=0 to y=0.26, so the tyres sit
+  // on top of it. At ground level the forecourt paving sits at y = 0.06.
+  return levelId ? deckTopY(levelId) : RAMP_BASE_Y
 }
 
 export function nextParking(levelId: string | null, dir: 1 | -1): string | null {
@@ -116,12 +103,24 @@ export function nextParking(levelId: string | null, dir: 1 | -1): string | null 
 }
 
 export function levelLabel(levelId: string | null): string {
-  if (!levelId) return 'the entrance lobby'
+  if (!levelId) return 'the forecourt'
   const floor = FLOORS.find((item) => item.id === levelId)
   return floor ? `${floor.code} · ${floor.name}` : levelId
 }
 
-const START = { x: 58, z: ROAD_Z, heading: -Math.PI / 2 }
+/**
+ * Left-hand traffic: the near service road runs +x, so the car starts to the
+ * west and drives east past the frontage. The ramp is behind it at the west
+ * end of the forecourt, in the west service strip.
+ */
+const START = { x: -78, z: ROAD_Z, heading: Math.PI / 2 }
+/** Forecourt driving envelope, between the slab face and the kerb. */
+const FORECOURT_Z_MIN = TOWER_HALF_DEPTH + 1.2
+const FORECOURT_Z_MAX = 23.6
+/** The forecourt's western limit: the ramp strip starts here. */
+const FORECOURT_X_MIN = RAMP.laneB + RAMP.laneHalf + 0.3
+/** East limit of the forecourt, inside the kerb. */
+const FORECOURT_X_MAX = ENTRANCE.halfWidth + 12
 
 /** Shortest signed angle from `a` to `b`. */
 function angleDelta(a: number, b: number): number {
@@ -131,17 +130,63 @@ function angleDelta(a: number, b: number): number {
   return diff
 }
 
-/** True while the car is on the driveway between the kerb and the forecourt. */
-function inDriveway(x: number, z: number): boolean {
-  return Math.abs(x) < DRIVEWAY_HALF + 0.9 && z < ROAD_Z - ROAD_HALF + 1.2 && z > SHAFT_Z - 2.6
+/** True when the car is on the west service strip's ramp apron. */
+function inApron(x: number, z: number): boolean {
+  return x > RAMP.laneA - 1.2 && x < FORECOURT_X_MIN + 0.6 && z > RAMP.zFront - 0.4 && z < 23.6
 }
 
-/** True when the car is parked in the lift bay, ready for the lift to move. */
+/** True while the car is on the forecourt or the ramp apron. */
+function inDriveway(x: number, z: number): boolean {
+  if (z < RAMP.zFront - 0.4 || z > ROAD_HIGH + 0.4) return false
+  return x > RAMP.laneA - 1.2 && x < FORECOURT_X_MAX
+}
+
+/** True while the car is within the kerb cut in the near service road's pavement edge. */
+function inKerbCut(x: number, z: number): boolean {
+  return Math.abs(x) < DRIVEWAY_HALF && z <= NEAR_SERVICE.from + 1.6
+}
+
+/** True when the car is on a deck and in the bay where the ramp meets it. */
+function atDeckBay(s: DriveState): boolean {
+  return Boolean(s.levelId) && s.x < DECK_BAY_X && Math.abs(s.z - DECK_AISLE_Z) < DECK_AISLE_HALF + 0.4
+}
+
+/** True when the car is at the foot of the ramp, ready to climb. */
 function inLiftBay(s: DriveState): boolean {
-  if (!s.levelId) {
-    return Math.abs(s.x) < DRIVEWAY_HALF + 0.4 && Math.abs(s.z - SHAFT_Z) < LIFT_BAY_Z
+  return !s.levelId && inRampApron(s.x, s.z)
+}
+
+
+/**
+ * Keep the car inside the drivable region it is in. The forecourt and the
+ * apron are separate rectangles that overlap a little at the corner, so the
+ * clamp is a union: a position inside either is kept, and only a position
+ * outside both is pulled back to the nearest one.
+ */
+function clampToForecourt(s: DriveState) {
+  const onApron = inApron(s.x, s.z)
+  const onCourt = s.z <= FORECOURT_Z_MAX && s.z >= FORECOURT_Z_MIN && s.x >= FORECOURT_X_MIN && s.x <= FORECOURT_X_MAX
+  if (onApron && !onCourt) {
+    s.x = Math.max(RAMP.laneA - 1.0, Math.min(FORECOURT_X_MIN + 0.5, s.x))
+    s.z = Math.max(RAMP.zFront - 0.2, Math.min(23.4, s.z))
+    return
   }
-  return Math.abs(s.x) < LIFT_BAY_X && Math.abs(s.z - DECK_LIFT_Z) < LIFT_BAY_Z
+  if (onCourt && !onApron) {
+    s.x = Math.max(FORECOURT_X_MIN, Math.min(FORECOURT_X_MAX, s.x))
+    s.z = Math.max(FORECOURT_Z_MIN, Math.min(FORECOURT_Z_MAX, s.z))
+    return
+  }
+  if (onApron && onCourt) return
+  // Neither: the nearest of the two.
+  const dApron = Math.hypot(s.x - (FORECOURT_X_MIN - 2), s.z - (RAMP.zFront + 1.5))
+  const dCourt = Math.hypot(s.x - FORECOURT_X_MIN, s.z - FORECOURT_Z_MIN)
+  if (dApron < dCourt) {
+    s.x = Math.max(RAMP.laneA - 1.0, Math.min(FORECOURT_X_MIN + 0.5, s.x))
+    s.z = Math.max(RAMP.zFront - 0.2, Math.min(23.4, s.z))
+  } else {
+    s.x = Math.max(FORECOURT_X_MIN, Math.min(FORECOURT_X_MAX, s.x))
+    s.z = Math.max(FORECOURT_Z_MIN, Math.min(FORECOURT_Z_MAX, s.z))
+  }
 }
 
 /** Keep the car on the drivable surface for wherever it currently is. */
@@ -150,15 +195,18 @@ function clampToSurface(s: DriveState): boolean {
   const beforeZ = s.z
 
   if (!s.levelId) {
-    if (inDriveway(s.x, s.z)) {
-      s.x = Math.max(-DRIVEWAY_HALF + 0.12, Math.min(DRIVEWAY_HALF - 0.12, s.x))
-      // Stop at the lift landing; the shaft carries the car the rest of the way.
-      s.z = Math.max(SHAFT_Z - 1.6, Math.min(ROAD_Z - ROAD_HALF + 1.2, s.z))
+    if (inKerbCut(s.x, s.z) && !inDriveway(s.x, s.z)) {
+      s.x = Math.max(-DRIVEWAY_HALF + 0.15, Math.min(DRIVEWAY_HALF - 0.15, s.x))
+      s.z = Math.max(NEAR_SERVICE.from - 0.6, Math.min(NEAR_SERVICE.from + 2.4, s.z))
+    } else if (inApron(s.x, s.z) || inDriveway(s.x, s.z)) {
+      clampToForecourt(s)
     } else {
-      s.x = Math.max(-160, Math.min(160, s.x))
-      s.z = Math.max(ROAD_Z - ROAD_HALF, Math.min(ROAD_Z + ROAD_HALF, s.z))
+      // The near service road is the drivable lane; the carriageways beyond the
+      // verge carry the through traffic and are not part of this walkthrough.
+      s.x = Math.max(-150, Math.min(150, s.x))
+      s.z = Math.max(ROAD_LOW, Math.min(ROAD_HIGH, s.z))
     }
-    s.y = 0.06
+    s.y = RAMP_BASE_Y
   } else {
     // The aisle runs the length of the deck between the end walls.
     s.x = Math.max(DECK_X_MIN, Math.min(DECK_X_MAX, s.x))
@@ -170,7 +218,7 @@ function clampToSurface(s: DriveState): boolean {
 }
 
 /* ------------------------------------------------------------------ */
-/* Car and lift                                                         */
+/* Car                                                                   */
 /* ------------------------------------------------------------------ */
 
 function CarBody({ steer }: { steer: number }) {
@@ -255,109 +303,6 @@ function Wheel({ x, z, steer }: { x: number; z: number; steer: number }) {
   )
 }
 
-/** The lift platform the car stands on: a bronze deck with lit edges. */
-function LiftPlatform({ active }: { active: boolean }) {
-  return (
-    <group>
-      <mesh position={[0, -0.05, 0]}>
-        <boxGeometry args={[4.1, 0.12, 6.5]} />
-        <meshStandardMaterial color="#2f2413" roughness={0.45} metalness={0.65} />
-      </mesh>
-      {([
-        [-1.9, 0],
-        [1.9, 0],
-      ] as const).map(([px]) => (
-        <mesh key={px} position={[px, 0.02, 0]}>
-          <boxGeometry args={[0.08, 0.03, 6.1]} />
-          <meshBasicMaterial color={active ? '#ffe2ac' : '#c39a5d'} toneMapped={false} />
-        </mesh>
-      ))}
-      <pointLight position={[0, 1.9, 0]} intensity={active ? 16 : 7} distance={9} decay={2} color="#ffd49a" />
-    </group>
-  )
-}
-
-/**
- * The glass car-lift shaft: two bronze guide masts and a tinted glass skin that
- * runs the full height of the stack, so a rising car reads as being *in* a lift
- * rather than floating up the façade. Only drawn while driving, to keep the
- * normal gallery view of the elevation clean.
- */
-function DriveShaft() {
-  const parking = FLOORS.filter((floor) => floor.zone === 'parking')
-  const topLanding = parking.length > 0 ? (stackItemFor(parking[parking.length - 1].id)?.y ?? 0) : 0
-  const height = topLanding + 5.2
-  return (
-    <group position={[0, 0, SHAFT_Z]}>
-      {([-2.35, 2.35] as const).map((x) => (
-        <group key={x}>
-          <mesh position={[x, height / 2, 0]}>
-            <boxGeometry args={[0.16, height, 0.16]} />
-            <meshStandardMaterial color="#c39a5d" roughness={0.28} metalness={0.8} />
-          </mesh>
-          {/* A lit strip on each mast reads as the lift's position indicator. */}
-          <mesh position={[x, height / 2, 0.11]}>
-            <boxGeometry args={[0.05, height - 1.2, 0.03]} />
-            <meshBasicMaterial color="#8a6a38" toneMapped={false} />
-          </mesh>
-        </group>
-      ))}
-      {/* Tinted glass skin on the outer face, leaving the ends open to drive through. */}
-      <mesh position={[0, height / 2, 3.25]}>
-        <boxGeometry args={[4.6, height, 0.06]} />
-        <meshStandardMaterial
-          color="#9fc6d8"
-          roughness={0.08}
-          metalness={0.5}
-          transparent
-          opacity={0.14}
-          depthWrite={false}
-        />
-      </mesh>
-      <mesh position={[0, height - 0.2, 0]}>
-        <boxGeometry args={[5.1, 0.4, 6.9]} />
-        <meshStandardMaterial color="#20313c" roughness={0.5} metalness={0.45} />
-      </mesh>
-      <mesh position={[0, 0.02, 3.28]}>
-        <boxGeometry args={[4.4, 0.05, 0.05]} />
-        <meshBasicMaterial color="#ffdca4" toneMapped={false} />
-      </mesh>
-
-      {/* A flush landing plate from the cage to the slab edge of every deck, so
-          the car drives out of the lift straight onto the parking aisle. */}
-      {parking.map((floor) => {
-        const level = stackItemFor(floor.id)
-        if (!level) return null
-        return (
-          <group key={floor.id} position={[0, level.y + 0.16, -1.5]}>
-            <mesh>
-              <boxGeometry args={[4.4, 0.2, 3.8]} />
-              <meshStandardMaterial color="#22333d" roughness={0.6} metalness={0.35} />
-            </mesh>
-            {([-2.1, 2.1] as const).map((x) => (
-              <mesh key={x} position={[x, 0.42, 0]}>
-                <boxGeometry args={[0.06, 0.68, 3.8]} />
-                <meshStandardMaterial
-                  color="#9fc6d8"
-                  roughness={0.1}
-                  metalness={0.5}
-                  transparent
-                  opacity={0.2}
-                />
-              </mesh>
-            ))}
-            <mesh position={[0, 0.11, -1.86]}>
-              <boxGeometry args={[4.2, 0.02, 0.06]} />
-              <meshBasicMaterial color="#ffdca4" toneMapped={false} />
-            </mesh>
-            <pointLight position={[0, 1.5, 0.6]} intensity={5} distance={8} decay={2} color="#ffd9a6" />
-          </group>
-        )
-      })}
-    </group>
-  )
-}
-
 /* ------------------------------------------------------------------ */
 /* Vehicle walkthrough component                                        */
 /* ------------------------------------------------------------------ */
@@ -367,10 +312,9 @@ export function VehicleDrive() {
   const setDriveLevel = useProjectStore((state) => state.setDriveLevel)
 
   const carRef = useRef<THREE.Group>(null)
-  const platformRef = useRef<THREE.Group>(null)
   const state = useRef<DriveState>({
     x: START.x,
-    y: 0.06,
+    y: RAMP_BASE_Y,
     z: START.z,
     heading: START.heading,
     speed: 0,
@@ -378,26 +322,27 @@ export function VehicleDrive() {
     levelId: null,
     phase: 'idle',
     phaseT: 0,
-    fromX: START.x,
-    fromZ: START.z,
-    fromY: 0.06,
-    fromHeading: START.heading,
-    toX: START.x,
-    toZ: START.z,
-    toY: 0.06,
-    toHeading: START.heading,
+    climb: null,
+    climbDuration: 0,
     targetLevel: null,
-    returning: false,
     cameraMode: 'chase',
     camPos: new THREE.Vector3(START.x + 9, 3.6, START.z),
     camLook: new THREE.Vector3(START.x, 1.2, START.z),
-    prompt: 'Drive along Main Boulevard, then turn right into the driveway and the glass car lift.',
+    prompt: 'Drive east along the service road, turn right through the 46′ entrance, then head for the ramp at the west end of the forecourt.',
     promptUntil: 0,
     lastHudAt: 0,
   })
 
   const keys = useRef(new Set<string>())
-  const tmp = useMemo(() => ({ desiredPos: new THREE.Vector3(), desiredLook: new THREE.Vector3() }), [])
+  const tmp = useMemo(
+    () => ({
+      desiredPos: new THREE.Vector3(),
+      desiredLook: new THREE.Vector3(),
+      point: new THREE.Vector3(),
+      tangent: new THREE.Vector3(),
+    }),
+    [],
+  )
 
   /* ---------------- Commands from keyboard and HUD ---------------- */
   useEffect(() => {
@@ -407,29 +352,27 @@ export function VehicleDrive() {
       s.promptUntil = performance.now() + ms
     }
 
-    const beginLift = (targetLevel: string | null, returning: boolean) => {
+    /** Begin a climb or descent: build the curve and hand it to the frame loop. */
+    const beginClimb = (targetLevel: string | null, returning: boolean) => {
       const s = state.current
-      s.phase = 'entering'
+      const fromY = s.y
+      const toY = targetLevel ? deckTopY(targetLevel) : RAMP_BASE_Y
+      const curve = climbPath({ x: s.x, z: s.z }, fromY, toY)
+      const rise = Math.abs(toY - fromY)
+      s.climb = curve
+      // Time scales with the height gained: a deck-to-deck hop takes ~1.8 s and
+      // the first run from the forecourt to L08 takes ~8 s, enough to read the ramp.
+      s.climbDuration = Math.max(2.2, rise / CLIMB_RISE_RATE + 2.0)
+      s.phase = 'climbing'
       s.phaseT = 0
       s.targetLevel = targetLevel
-      s.returning = returning
       s.speed = 0
       s.steer = 0
-      s.fromX = s.x
-      s.fromZ = s.z
-      s.fromY = s.y
-      s.fromHeading = s.heading
-      // Board the cage: the shaft stands straight against the frontage, so the car
-      // simply rolls (or reverses) into it without leaving the slab.
-      s.toX = 0
-      s.toZ = s.levelId ? DECK_LIFT_Z : SHAFT_Z
-      s.toY = s.y
-      s.toHeading = Math.PI
       s.prompt = returning
         ? targetLevel
-          ? `Car lift descending to ${levelLabel(targetLevel)}…`
-          : 'Car lift returning to the lobby…'
-        : `Car lift rising to ${levelLabel(targetLevel)}…`
+          ? `Ramp down to ${levelLabel(targetLevel)}…`
+          : 'Ramp down to the forecourt…'
+        : `Climbing the ramp to ${levelLabel(targetLevel)}…`
       s.promptUntil = performance.now() + 4200
     }
 
@@ -444,20 +387,20 @@ export function VehicleDrive() {
       if (command === 'reset') {
         Object.assign(s, {
           x: START.x,
-          y: 0.06,
+          y: RAMP_BASE_Y,
           z: START.z,
           heading: START.heading,
           speed: 0,
           steer: 0,
           levelId: null,
-          phase: 'idle' as LiftPhase,
+          phase: 'idle' as RampPhase,
           phaseT: 0,
+          climb: null,
           targetLevel: null,
-          returning: false,
           cameraMode: s.cameraMode,
         })
         setDriveLevel(null)
-        say('Car reset to Main Boulevard.')
+        say('Car reset to the service road.')
         return
       }
 
@@ -465,8 +408,8 @@ export function VehicleDrive() {
 
       if (command === 'lift') {
         if (s.levelId) {
-          if (!inLiftBay(s)) {
-            say('Drive back to the lift bay at the centre of the frontage, then press E to go up.')
+          if (!atDeckBay(s)) {
+            say('Drive back to the ramp landing at the west end of the deck, then press E for the next deck up.')
             return
           }
           const next = nextParking(s.levelId, 1)
@@ -474,29 +417,31 @@ export function VehicleDrive() {
             say('L17 is the top parking deck — the residences start above it.')
             return
           }
-          beginLift(next, false)
+          beginClimb(next, false)
           return
         }
         if (!inLiftBay(s)) {
-          say('Roll through the canopy into the glass lift at the centre of the frontage, then press E.')
+          say('Roll onto the ramp apron at the west end of the forecourt, stop, then press E.')
           return
         }
         const first = nextParking(null, 1)
         if (!first) return
-        beginLift(first, false)
+        beginClimb(first, false)
         return
       }
 
-      // liftDown
+      // liftDown / Q
       if (s.levelId) {
-        if (!inLiftBay(s)) {
-          say('Drive back to the lift bay at the centre of the frontage, then press Q to go down.')
+        if (!atDeckBay(s)) {
+          say('Drive back to the ramp landing at the west end of the deck, then press Q to go down.')
           return
         }
         const prev = nextParking(s.levelId, -1)
-        beginLift(prev, prev === null)
+        beginClimb(prev, prev === null)
+      } else if (inLiftBay(s)) {
+        say('You are at the foot of the ramp — press E to climb to L08.')
       } else {
-        say('The lift is already at the lobby — roll in and press E to go up.')
+        say('The ramp is at the west end of the forecourt — drive onto the apron and press E.')
       }
     }
 
@@ -534,92 +479,46 @@ export function VehicleDrive() {
     const s = state.current
     const down = keys.current
 
-    if (s.phase === 'entering') {
-      // Ease the car into the cage.
-      s.phaseT = Math.min(1, s.phaseT + dt / ENTER_SECONDS)
-      const e = 1 - Math.pow(1 - s.phaseT, 3)
-      s.x = s.fromX + (s.toX - s.fromX) * e
-      s.z = s.fromZ + (s.toZ - s.fromZ) * e
-      s.y = s.fromY
-      s.heading = s.fromHeading + angleDelta(s.fromHeading, s.toHeading) * e
-      s.speed = 0
-      s.steer = 0
-      if (s.phaseT >= 1) {
-        // Ride: the cage travels inside its shaft, straight up or down.
-        s.phase = 'lifting'
-        s.phaseT = 0
-        s.x = 0
-        s.z = SHAFT_Z
-        s.fromX = 0
-        s.fromZ = SHAFT_Z
-        s.fromY = s.y
-        s.fromHeading = Math.PI
-        s.heading = Math.PI
-        s.toY = s.returning ? deckTop(null) : deckTop(s.targetLevel)
-      }
-    } else if (s.phase === 'lifting') {
-      s.phaseT = Math.min(1, s.phaseT + dt / LIFT_SECONDS)
+    if (s.phase === 'climbing' && s.climb) {
+      // Follow the ramp curve. `phaseT` runs 0..1 over the climb duration.
+      s.phaseT = Math.min(1, s.phaseT + dt / s.climbDuration)
       const e = s.phaseT * s.phaseT * (3 - 2 * s.phaseT)
-      s.x = 0
-      s.z = SHAFT_Z
-      s.y = s.fromY + (s.toY - s.fromY) * e
+      s.climb.getPointAt(e, tmp.point)
+      s.climb.getTangentAt(e, tmp.tangent)
+      s.x = tmp.point.x
+      s.y = tmp.point.y
+      s.z = tmp.point.z
+      const targetHeading = Math.atan2(tmp.tangent.x, tmp.tangent.z)
+      s.heading += angleDelta(s.heading, targetHeading) * Math.min(1, dt * 8)
       s.speed = 0
-      if (s.phaseT >= 1) {
-        s.phase = 'alighting'
-        s.phaseT = 0
-        s.fromX = 0
-        s.fromZ = SHAFT_Z
-        s.fromY = s.toY
-        s.fromHeading = Math.PI
-        s.heading = Math.PI
-        if (s.returning) {
-          // Back at the lobby: roll out onto the forecourt, nose to the boulevard.
-          s.levelId = null
-          s.toY = deckTop(null)
-          s.toX = 0
-          s.toZ = SHAFT_Z + 4.6
-          s.toHeading = 0
-          setDriveLevel(null)
-        } else if (s.targetLevel) {
-          // Nose-first out of the cage onto the aisle; the driver turns along the
-          // deck from there.
-          s.levelId = s.targetLevel
-          s.toY = deckTop(s.targetLevel)
-          s.toX = 0
-          s.toZ = DECK_LIFT_Z
-          s.toHeading = Math.PI
-          setDriveLevel(s.targetLevel)
-        }
-      }
-    } else if (s.phase === 'alighting') {
-      // Roll out: forward into the deck lane, or back out onto the forecourt.
-      s.phaseT = Math.min(1, s.phaseT + dt / EXIT_SECONDS)
-      const e = s.phaseT * s.phaseT * (3 - 2 * s.phaseT)
-      s.x = s.fromX + (s.toX - s.fromX) * e
-      s.z = s.fromZ + (s.toZ - s.fromZ) * e
-      s.y = s.fromY + (s.toY - s.fromY) * e
-      s.heading = s.fromHeading + angleDelta(s.fromHeading, s.toHeading) * e
-      s.speed = 0
-      s.steer = 0
+      s.steer = 0.08 * Math.sin(e * Math.PI * 10)
+
       if (s.phaseT >= 1) {
         s.phase = 'idle'
         s.phaseT = 0
-        s.promptUntil = 0
+        s.climb = null
+        const arrived = s.targetLevel
         s.targetLevel = null
-        if (s.returning) {
-          s.returning = false
-          s.prompt = 'Back at the entrance. Turn out onto Main Boulevard.'
-          s.promptUntil = performance.now() + 3600
-        } else if (s.levelId) {
-          s.prompt = `${levelLabel(s.levelId)} — drive along the deck. Return to the lift bay for E up / Q down.`
-          s.promptUntil = performance.now() + 4200
+        if (arrived) {
+          s.levelId = arrived
+          s.y = deckTop(arrived)
+          setDriveLevel(arrived)
+          s.prompt = `${levelLabel(arrived)} — drive along the deck. Come back to the ramp landing for E (up) or Q (down).`
+        } else {
+          s.levelId = null
+          s.y = RAMP_BASE_Y
+          setDriveLevel(null)
+          s.prompt = 'Back on the forecourt. Drive out through the entrance and out onto the service road.'
         }
+        s.promptUntil = performance.now() + 4200
       }
     } else {
       /* --- Driving --- */
-      const throttle = (down.has('w') || down.has('arrowup') || driveInput.forward ? 1 : 0) -
+      const throttle =
+        (down.has('w') || down.has('arrowup') || driveInput.forward ? 1 : 0) -
         (down.has('s') || down.has('arrowdown') || driveInput.back ? 1 : 0)
-      const steerInput = (down.has('a') || down.has('arrowleft') || driveInput.left ? 1 : 0) -
+      const steerInput =
+        (down.has('a') || down.has('arrowleft') || driveInput.left ? 1 : 0) -
         (down.has('d') || down.has('arrowright') || driveInput.right ? 1 : 0)
       const handbrake = down.has(' ') || driveInput.brake
       const maxSpeed = s.levelId ? DECK_MAX : MAX_FORWARD
@@ -651,53 +550,48 @@ export function VehicleDrive() {
         const up = nextParking(s.levelId, 1)
         const dn = nextParking(s.levelId, -1)
         if (s.levelId) {
-          if (inLiftBay(s)) {
-            const upText = up ? `E · lift up to ${levelLabel(up)}` : 'L17 is the top deck'
-            s.prompt = `In the lift bay · ${upText}   |   ${dn ? `Q · lift down to ${levelLabel(dn)}` : 'Q · lift down to the lobby'}`
+          if (atDeckBay(s)) {
+            const upText = up ? `E · climb to ${levelLabel(up)}` : 'L17 is the top deck'
+            s.prompt = `At the ramp landing · ${upText}   |   ${dn ? `Q · descend to ${levelLabel(dn)}` : 'Q · descend to the forecourt'}`
           } else {
-            s.prompt = `${levelLabel(s.levelId)} · drive out into the aisle and turn along the deck — the lift bay is at the centre of this frontage`
+            s.prompt = `${levelLabel(s.levelId)} · drive along the deck — the ramp landing is at the west end`
           }
         } else if (inLiftBay(s)) {
-          s.prompt = 'In the glass car lift · press E to rise to the parking decks'
+          s.prompt = `At the ramp · press E to climb ${LAPS_TO_FIRST === 1 ? 'to' : `to ${levelLabel(nextParking(null, 1))} in ${LAPS_TO_FIRST} laps,`} ${RAMP_GRADE.toFixed(1)}% grade`
         } else if (inDriveway(s.x, s.z)) {
-          s.prompt = 'Roll forward into the glass car lift at the centre of the frontage, then press E'
-        } else if (Math.abs(s.x) < 20) {
-          s.prompt = 'Turn into the driveway ahead, through the illuminated canopy to the glass lift'
+          s.prompt = 'Cross the forecourt to the ramp apron at the west end, stop, then press E'
+        } else if (Math.abs(s.x) < 24) {
+          s.prompt = s.x < 0
+            ? 'Turn right through the 46′ entrance ahead, then head west along the forecourt to the ramp'
+            : 'The entrance is behind you on the left — turn back to approach it from the west'
         } else {
-          s.prompt = s.x > 0
-            ? 'Main Boulevard · the entrance is ahead on your right'
-            : 'Main Boulevard · turn around to approach the entrance from the east'
+          s.prompt = s.x < 0
+            ? 'Service road · the entrance is ahead on your right'
+            : 'Service road · turn around to approach the entrance from the west'
         }
         s.promptUntil = Number.POSITIVE_INFINITY
       }
     }
 
-    /* --- Car and platform transforms --- */
+    /* --- Car transform --- */
     if (carRef.current) {
       carRef.current.position.set(s.x, s.y, s.z)
       carRef.current.rotation.set(0, s.heading, -s.steer * Math.min(1, Math.abs(s.speed) / 16) * 0.045)
-    }
-    if (platformRef.current) {
-      // While lifting the platform carries the car; otherwise it rests at the
-      // landing it last served (lobby or the deck the car is on).
-      const riding = s.phase === 'lifting' || s.phase === 'entering'
-      const restingY = s.levelId ? deckTop(s.levelId) : 0.06
-      platformRef.current.position.set(0, (riding ? s.y : restingY) - 0.06, SHAFT_Z)
     }
 
     /* --- Camera --- */
     const fx = Math.sin(s.heading)
     const fz = Math.cos(s.heading)
-    const riding = s.phase === 'entering' || s.phase === 'lifting'
+    const climbing = s.phase === 'climbing'
 
-    if (riding) {
-      // Stand off the boulevard corner so the shaft and the rising car are both in frame.
-      const camZ = s.levelId || (s.targetLevel && !s.returning) ? 30 : 31
-      tmp.desiredPos.set(15, Math.max(3.6, s.y + 3.8), camZ)
-      tmp.desiredLook.set(0, s.y + 1.4, s.z)
-    } else if (s.cameraMode === 'bonnet') {
+    if (s.cameraMode === 'bonnet') {
       tmp.desiredPos.set(s.x + fx * 1.0, s.y + 1.38, s.z + fz * 1.0)
       tmp.desiredLook.set(s.x + fx * 26, s.y + 1.1, s.z + fz * 26)
+    } else if (climbing) {
+      // Tighter and a little higher on the ramp: the walls are close.
+      const dist = 6.4
+      tmp.desiredPos.set(s.x - fx * dist, s.y + 2.7, s.z - fz * dist)
+      tmp.desiredLook.set(s.x + fx * 8, s.y + 1.3, s.z + fz * 8)
     } else {
       const dist = (s.levelId ? 7.4 : 9) + Math.min(3.2, Math.abs(s.speed) * 0.16)
       const height = (s.levelId ? 2.8 : 3.6) + Math.min(0.6, Math.abs(s.speed) * 0.03)
@@ -705,7 +599,7 @@ export function VehicleDrive() {
       tmp.desiredLook.set(s.x + fx * 6, s.y + 1.2, s.z + fz * 6)
     }
 
-    const ease = 1 - Math.exp(-(s.phase !== 'idle' ? 5.5 : 4.4) * dt)
+    const ease = 1 - Math.exp(-(climbing ? 4.8 : 4.4) * dt)
     s.camPos.lerp(tmp.desiredPos, ease)
     s.camLook.lerp(tmp.desiredLook, ease)
     camera.position.copy(s.camPos)
@@ -715,14 +609,14 @@ export function VehicleDrive() {
     const now = performance.now()
     if (now - s.lastHudAt > 80) {
       s.lastHudAt = now
-      const atLiftGround = inLiftBay(s)
+      const atRamp = inLiftBay(s) || atDeckBay(s)
       setDriveHud({
         speed: Math.abs(s.speed) * 3.6,
-        levelId: s.levelId ?? (s.phase === 'lifting' && s.targetLevel && !s.returning ? s.targetLevel : s.levelId),
+        levelId: s.levelId ?? (s.phase === 'climbing' && s.targetLevel && s.y > s.climbDuration ? s.targetLevel : s.levelId),
         prompt: s.prompt,
         camera: s.cameraMode,
         lifting: s.phase !== 'idle',
-        inLift: atLiftGround,
+        inLift: atRamp,
         heading: ((-s.heading * 180) / Math.PI + 360) % 360,
       })
     }
@@ -730,13 +624,12 @@ export function VehicleDrive() {
 
   return (
     <group>
-      <group ref={carRef} position={[START.x, 0.06, START.z]} rotation={[0, START.heading, 0]}>
+      <group ref={carRef} position={[START.x, RAMP_BASE_Y, START.z]} rotation={[0, START.heading, 0]}>
         <CarBody steer={0} />
-      </group>
-      <DriveShaft />
-      <group ref={platformRef} position={[0, 0, SHAFT_Z]}>
-        <LiftPlatform active={false} />
       </group>
     </group>
   )
 }
+
+/** Kept for the HUD: the grade the first climb runs at. */
+export const RAMP_FIRST_GRADE = RAMP_GRADE

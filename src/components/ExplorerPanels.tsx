@@ -45,6 +45,7 @@ import { useTenant } from '../lib/tenant'
 import { supportsWebGL } from '../three/GpuFallback'
 import { floorUnitSummary, summarizeFloor } from '../lib/units'
 import { PlanViewer } from './PlanViewer'
+import { MassingIllustration } from './MassingIllustration'
 
 const ZONE_ORDER: ZoneId[] = ['roof', 'residence', 'parking', 'shop']
 
@@ -341,7 +342,7 @@ export function StageToolbar() {
           )}
           <span className="orbit-hint">
             {driveMode
-              ? 'W A S D / arrows to drive · E car lift up · Q down · C camera · Esc exits'
+              ? 'W A S D / arrows to drive · E ramp up · Q ramp down · C camera · Esc exits'
               : 'Drag to orbit · scroll to zoom · hover to identify a floor · click to open'}
           </span>
         </>
@@ -371,6 +372,7 @@ function EmptyRightPanel() {
         The building is modelled as an interactive stack. Hover any level to see its shops, parking decks or
         residences, then click to zoom in, isolate it and check availability.
       </p>
+      <MassingIllustration compact />
       <button type="button" className="btn btn--gold btn--wide empty-enquire" onClick={() => openLead()}>
         <MessageSquareText size={15} />
         Register your interest

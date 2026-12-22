@@ -30,7 +30,7 @@ export interface TenantFeatures {
   leads: boolean
   /** X-ray: see through the envelope to the unit stack. */
   xray: boolean
-  /** Drive mode: keyboard vehicle walkthrough and the car lift. */
+  /** Drive mode: keyboard vehicle walkthrough and the switchback car ramp. */
   drive: boolean
   /** Client media: video and image uploads on the project pages. */
   media: boolean

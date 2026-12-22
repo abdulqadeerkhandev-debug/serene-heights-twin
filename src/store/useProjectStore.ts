@@ -105,7 +105,7 @@ interface ProjectState {
   availabilityOpen: boolean
   /** Availability board visible (or minimised to the HUD chip). */
   revealOpen: boolean
-  /** Vehicle walkthrough: keyboard-driven car with a lift into the parking decks. */
+  /** Vehicle walkthrough: keyboard-driven car that drives up the ramp to a parking deck. */
   driveMode: boolean
   /** Floor the car is currently parked on (null while on the boulevard). */
   driveLevelId: string | null

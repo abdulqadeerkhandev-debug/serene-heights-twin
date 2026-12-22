@@ -21,6 +21,7 @@ import {
 } from '../data/project'
 import { asset } from '../lib/assets'
 import { PublicProgressTimeline } from './SiteTab'
+import { MassingIllustration } from './MassingIllustration'
 import { MediaGallery } from './MediaGallery'
 import { useMediaState, mediaForSlot } from '../lib/media'
 import type { AppTab } from './Header'
@@ -193,11 +194,11 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
             </div>
           </div>
         </div>
-        <div className="data-status-media">
-          <img src={asset('/assets/project/exploded.png')} alt="Serene Heights exploded programme illustration" loading="lazy" />
+        <div className="data-status-media data-status-media--massing">
+          <MassingIllustration />
           <div className="data-status-media-cap">
-            <span>Programme illustration</span>
-            <small>Source: sereneheightslahore.com</small>
+            <span>3D massing illustration</span>
+            <small>Drawn from the sanctioned 24-level set</small>
           </div>
         </div>
       </section>

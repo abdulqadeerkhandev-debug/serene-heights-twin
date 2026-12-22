@@ -94,7 +94,7 @@ export function DriveHud() {
             <small>
               {level
                 ? `Parking deck ${deckIndex} of ${parking.length} · ${ZONES[level.zone].label}`
-                : 'Gulberg Main Boulevard · driveway and glass car lift ahead'}
+                : 'Gulberg Main Boulevard · under the canopy to the ramp up at the west end'}
             </small>
           </div>
         </div>
@@ -113,7 +113,7 @@ export function DriveHud() {
             onClick={() => sendDriveCommand('lift')}
             disabled={hud.lifting}
           >
-            <ChevronUp size={14} /> Car lift up <kbd>E</kbd>
+            <ChevronUp size={14} /> Ramp up <kbd>E</kbd>
           </button>
           <button
             type="button"
@@ -121,7 +121,7 @@ export function DriveHud() {
             onClick={() => sendDriveCommand('liftDown')}
             disabled={hud.lifting}
           >
-            <ChevronDown size={14} /> Down <kbd>Q</kbd>
+            <ChevronDown size={14} /> Ramp down <kbd>Q</kbd>
           </button>
         </div>
 

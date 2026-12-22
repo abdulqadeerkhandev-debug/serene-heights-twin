@@ -9183,3 +9183,214 @@
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Axonometric massing illustration                                     */
+/* ------------------------------------------------------------------ */
+
+/* The 2D stage is now two parts: the sanctioned sheet for the level you picked,
+   and this axonometric of the whole stack beside it. The stage already sits
+   between two rails, so the massing column only appears where there is room
+   for it without starving the drawing; narrower windows keep the sheet alone
+   (the same illustration still lives on the project page and in the rail). */
+.stage-plan--split {
+  gap: 14px;
+}
+
+.stage-plan__sheet {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.stage-plan__massing {
+  display: none;
+  flex: 0 0 358px;
+  min-width: 0;
+}
+
+@media (min-width: 1520px) {
+  .stage-plan__massing {
+    display: flex;
+  }
+}
+
+.massing {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid rgba(190, 210, 222, 0.16);
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(11, 28, 39, 0.94), rgba(6, 17, 24, 0.96));
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
+}
+
+.massing__svg {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 300px;
+  padding: 6px;
+}
+
+/* Levels are clickable; a quiet lift on hover keeps the eye on the stack. */
+.massing__level {
+  cursor: pointer;
+  outline: none;
+  transition: opacity 0.16s ease;
+}
+
+.massing__level polygon {
+  transition: fill 0.16s ease;
+}
+
+.massing__level:hover polygon,
+.massing__level:focus-visible polygon {
+  filter: brightness(1.18);
+}
+
+.massing__level:focus-visible polygon {
+  stroke: #f4c676;
+  stroke-width: 0.4;
+  stroke-opacity: 1;
+}
+
+.massing__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid rgba(190, 210, 222, 0.12);
+  background: rgba(5, 15, 22, 0.6);
+  color: #b9cad4;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.massing__readout strong {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(227, 189, 121, 0.16);
+  color: var(--gold);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.massing__readout span {
+  color: #e9f1f5;
+  font-weight: 600;
+}
+
+.massing__readout em {
+  margin-left: auto;
+  color: #869ea9;
+  font-size: 10px;
+  font-style: normal;
+  text-align: right;
+}
+
+.massing__legend {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 14px;
+  margin: 0;
+  padding: 12px 14px 14px;
+  border-top: 1px solid rgba(190, 210, 222, 0.1);
+  list-style: none;
+}
+
+.massing__legend li {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #a9bec9;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.massing__legend small {
+  margin-left: auto;
+  color: #7c929e;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.massing__swatch {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-radius: 3px;
+}
+
+.massing__swatch--ramp {
+  background: linear-gradient(135deg, rgba(244, 198, 118, 0.85), rgba(244, 198, 118, 0.25));
+  border-color: rgba(244, 198, 118, 0.8);
+}
+
+/* Compact variant: the right rail, and any tight panel. */
+.massing--compact {
+  margin: 2px 0 14px;
+  border-radius: 14px;
+  box-shadow: none;
+  background: rgba(8, 22, 31, 0.7);
+}
+
+.massing--compact .massing__svg {
+  height: 232px;
+  flex: none;
+  padding: 4px 2px;
+}
+
+.massing--compact .massing__readout {
+  padding: 7px 10px;
+  font-size: 10px;
+}
+
+.massing--compact .massing__readout em {
+  display: none;
+}
+
+@media (max-width: 1280px) {
+  .stage-plan--split {
+    flex-direction: column;
+  }
+
+  .stage-plan__massing .massing__legend {
+    display: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .stage-plan--split .massing {
+    border-radius: 14px;
+  }
+}
+
+/* The project page's build-status card now carries the live axonometric, so it
+   needs a darker ground than the old photograph did. */
+.data-status-media--massing {
+  display: flex;
+  flex-direction: column;
+  min-height: 420px;
+  background: linear-gradient(160deg, rgba(12, 30, 41, 0.9), rgba(6, 17, 24, 0.96));
+}
+
+.data-status-media--massing .massing {
+  flex: 1;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.data-status-media--massing .data-status-media-cap {
+  position: static;
+  margin: 0 12px 12px;
+}

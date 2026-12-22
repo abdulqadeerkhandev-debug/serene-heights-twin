@@ -8,12 +8,34 @@ import { Traffic } from './Traffic'
 import { useProjectStore } from '../store/useProjectStore'
 import { GulbergContext } from './GulbergContext'
 import { VehicleDrive } from './Vehicle'
+import { CarRamp } from './Ramp'
+import {
+  ENTRANCE,
+  FAR_CARRIAGE,
+  FAR_SERVICE,
+  FAR_VERGE,
+  FAR_WALK,
+  LANES,
+  MEDIAN,
+  NEAR_CARRIAGE,
+  NEAR_SERVICE,
+  NEAR_VERGE,
+  PLOT,
+  ROAD_EXTENT,
+  TOWER_HALF_DEPTH,
+  bandWidth,
+} from '../lib/street'
 
 const MID_HEIGHT = BUILDING_HEIGHT / 2
 const OVERVIEW_TARGET = new THREE.Vector3(0, MID_HEIGHT * 0.86, 0)
-const OVERVIEW_OFFSET = new THREE.Vector3(96, 52, 152)
+/**
+ * The camera now stands over the far service road, past the median and both
+ * carriageways, so the same framing that used to sit on the old roadway has
+ * moved out by the width of the new section (~28 m deeper).
+ */
+const OVERVIEW_OFFSET = new THREE.Vector3(98, 54, 176)
 const FRONT_TARGET = new THREE.Vector3(0, MID_HEIGHT * 0.82, 0)
-const FRONT_OFFSET = new THREE.Vector3(6, 14, 186)
+const FRONT_OFFSET = new THREE.Vector3(5, 15, 208)
 const FLOOR_OFFSET = new THREE.Vector3(4.6, 6.6, 38)
 const FLOOR_OFFSET_NARROW = new THREE.Vector3(2.8, 5.6, 33)
 const FLOOR_LIFT_NARROW = 3.2
@@ -336,20 +358,82 @@ function SimpleTree({ position, scale = 1 }: { position: [number, number, number
   )
 }
 
+/**
+ * Date palm: the tree the film uses to line the whole frontage. A single trunk
+ * and one merged crown of drooping fronds, so eight of them along the kerb
+ * cost very little.
+ */
+function Palm({ x, z, scale = 1 }: { x: number; z: number; scale?: number }) {
+  const { crown, trunk } = useMemo(() => {
+    const fronds = 9
+    const positions: number[] = []
+    const normals: number[] = []
+    for (let i = 0; i < fronds; i += 1) {
+      const angle = (i / fronds) * Math.PI * 2
+      const lift = 0.25 + (i % 3) * 0.16
+      const len = 2.5 + (i % 2) * 0.35
+      // A frond is a bent ribbon: three segments from the crown, arcing outward.
+      let px = 0
+      let py = 0
+      let pz = 0
+      for (let s = 0; s < 3; s += 1) {
+        const t = (s + 1) / 3
+        const nx = Math.cos(angle) * len * t
+        const nz = Math.sin(angle) * len * t
+        const ny = (lift * t - t * t * 0.9) * len * 0.62
+        const w = 0.3 * (1 - t * 0.65)
+        const sx = -Math.sin(angle) * w
+        const sz = Math.cos(angle) * w
+        positions.push(px + sx, py, pz + sz, nx, ny, nz, px - sx, py, pz - sz)
+        positions.push(nx, ny, nz, nx - sx, ny + 0.02, nz - sz, px - sx, py, pz - sz)
+        normals.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0)
+        px = nx
+        py = ny
+        pz = nz
+      }
+    }
+    const geometry = new THREE.BufferGeometry()
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+    geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
+    return { crown: geometry, trunk: new THREE.CylinderGeometry(0.16, 0.24, 7.2, 7) }
+  }, [])
+  return (
+    <group position={[x, 0, z]} scale={scale}>
+      <mesh geometry={trunk} position={[0, 3.6, 0]}>
+        <meshStandardMaterial color="#5c4a37" roughness={0.95} />
+      </mesh>
+      <mesh geometry={crown} position={[0, 7.1, 0]}>
+        <meshStandardMaterial color="#2b4a36" roughness={0.92} side={THREE.DoubleSide} />
+      </mesh>
+    </group>
+  )
+}
+
 /* ------------------------------------------------------------------ */
-/* Main Boulevard, piazza, porte-cochère                               */
+/* Main Boulevard, the two service roads, the plot access               */
 /* ------------------------------------------------------------------ */
 
-const ROAD_Z = 29
-const NEAR_KERB_Z = 23.2
-const DRIVEWAY_HALF = 3.3
+/**
+ * The section is drawn from `src/lib/street.ts`, which is the single source of
+ * truth for every band: plot, forecourt, near service road, verge, near
+ * carriageway, planted median, far carriageway, verge, far service road, far
+ * footpath. The film's tracking shots run along the near service road, so that
+ * is the surface a car actually drives on — the carriageways beyond it carry
+ * through traffic.
+ */
+const ASPHALT = '#0a1116'
+const ASPHALT_LIGHT = '#101c24'
+const PAVING = '#13232d'
+const PAVING_WARM = '#1a2a2e'
+const KERB = '#3b4448'
+const VERGE = '#152a22'
 
-/* Site geometry, derived from the sanctioned plan: 94′ × 256′ hall, long side on the boulevard. */
-const PLOT_HALF_W = 47
-const PLOT_FRONT = 22.6
-const PLOT_BACK = -24
-const FORECOURT_Z = 25.2
-
+/**
+ * Boulevard lamp column: a tapered mast, a single arm reaching over the
+ * carriageway, and a warm pool on the tarmac. `arm` is the direction the arm
+ * reaches along z, so the same component serves the near footpath (arm +1), the
+ * centre median (arm +1, longer glow) and the far footpath (arm −1).
+ */
 function StreetLamp({
   x,
   z,
@@ -385,62 +469,66 @@ function StreetLamp({
         <meshBasicMaterial color="#ffe2ae" toneMapped={false} />
       </mesh>
       {/* Warm pool of light on the tarmac */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.045, glowZ]}>
-        <circleGeometry args={[3.3, 26]} />
-        <meshBasicMaterial
-          color="#ffb870"
-          transparent
-          opacity={0.13}
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-        />
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, arm * 0.9 + glowZ * 0.5]}>
+        <circleGeometry args={[Math.abs(glowZ) + 1.6, 24]} />
+        <meshBasicMaterial color="#ffd9a0" transparent opacity={0.07} depthWrite={false} toneMapped={false} />
       </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, glowZ]}>
-        <circleGeometry args={[1.25, 20]} />
-        <meshBasicMaterial
-          color="#ffd9a4"
-          transparent
-          opacity={0.16}
-          depthWrite={false}
-          blending={THREE.AdditiveBlending}
-        />
-      </mesh>
+      <pointLight position={[0, 4.5, arm * 0.8]} intensity={7} distance={13} decay={2} color="#ffd8a4" />
     </group>
   )
 }
 
+/** Lane dashes along a band, skipping the entrance cut. */
+function laneDashes(z: number, opacity = 0.3) {
+  const out: Array<{ x: number; key: string }> = []
+  for (let x = -ROAD_EXTENT + 6; x < ROAD_EXTENT; x += 8) {
+    if (Math.abs(x) < ENTRANCE.halfWidth + 2.5) continue
+    out.push({ x, key: `d-${z}-${x}` })
+  }
+  return out.map(({ x, key }) => (
+    <mesh key={key} position={[x, 0.03, z]}>
+      <boxGeometry args={[3.1, 0.02, 0.1]} />
+      <meshBasicMaterial color="#c3ccd1" transparent opacity={opacity} toneMapped={false} />
+    </mesh>
+  ))
+}
+
 function SiteContext() {
-  const nearLamps = [-84, -60, -36, -12, 12, 36, 60, 84]
-  const farLamps = [-72, -48, -24, 24, 48, 72]
+  /** Lamps along the near footpath and the median. */
+  const nearLamps = [-132, -104, -76, -48, 34, 62, 90, 118]
+  const farLamps = [-120, -92, -64, 46, 74, 102]
+  /** Palm line along the plot edge, as in every film frame of the frontage.
+      The west end stops short of x = −39 so the ramp portal and its apron
+      stay clear for the car. */
+  const palms = [-35, -24, -14, 16, 26, 36, 44]
 
   const trees: Array<{ x: number; z: number; s: number }> = [
     // Inside the plot, flanking the forecourt and the entrance
-    { x: -44, z: 15.6, s: 1.1 },
-    { x: 44, z: 15.6, s: 1.1 },
-    { x: -36, z: 18.4, s: 0.95 },
-    { x: 36, z: 18.4, s: 0.95 },
+    { x: 40, z: 17.0, s: 1.05 },
+    { x: 31, z: 19.4, s: 0.9 },
     { x: -30, z: -14, s: 0.9 },
     { x: 30, z: -14, s: 0.9 },
-    // Boulevard sidewalks
-    { x: -52, z: 19.4, s: 1.0 },
-    { x: -68, z: 19.6, s: 1.08 },
-    { x: -92, z: 19.4, s: 0.95 },
-    { x: 52, z: 19.4, s: 1.0 },
-    { x: 68, z: 19.6, s: 1.08 },
-    { x: 92, z: 19.4, s: 0.95 },
-    // Far sidewalk
-    { x: -76, z: 37.2, s: 1.0 },
-    { x: -48, z: 37.3, s: 0.95 },
-    { x: 48, z: 37.3, s: 0.95 },
-    { x: 76, z: 37.2, s: 1.0 },
+    // Near verge between the service road and the carriageway
+    { x: -96, z: 32.4, s: 0.95 },
+    { x: -66, z: 32.4, s: 0.95 },
+    { x: 60, z: 32.4, s: 0.95 },
+    { x: 92, z: 32.4, s: 0.95 },
+    // Median planting
+    { x: -84, z: 42.4, s: 0.8 },
+    { x: -52, z: 42.4, s: 0.8 },
+    { x: 52, z: 42.4, s: 0.8 },
+    { x: 84, z: 42.4, s: 0.8 },
+    // Far footpath
+    { x: -78, z: 62.6, s: 1.0 },
+    { x: -46, z: 62.6, s: 0.95 },
+    { x: 48, z: 62.6, s: 0.95 },
+    { x: 78, z: 62.6, s: 1.0 },
   ]
 
-  const crosswalks = [-30, 30]
-  const dashPositions = Array.from({ length: 44 }, (_, i) => -172 + i * 8)
+  const crosswalks = [-ENTRANCE.halfWidth - 7, ENTRANCE.halfWidth + 7]
 
   return (
     <group>
-      {/* Ground */}
       {/* Ground reaches past the far edge of the real Gulberg footprints (~1.4 km). */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.06, 0]} receiveShadow>
         <planeGeometry args={[3400, 3400]} />
@@ -448,181 +536,237 @@ function SiteContext() {
       </mesh>
 
       {/* Site plinth following the 256′ frontage */}
-      <mesh position={[0, -0.16, (PLOT_FRONT + PLOT_BACK) / 2]}>
-        <boxGeometry args={[PLOT_HALF_W * 2 + 8, 0.3, PLOT_FRONT - PLOT_BACK + 6]} />
+      <mesh position={[0, -0.16, (PLOT.front + PLOT.back) / 2]}>
+        <boxGeometry args={[PLOT.halfWidth * 2 + 8, 0.3, PLOT.front - PLOT.back + 6]} />
         <meshStandardMaterial color="#0b1c26" roughness={0.88} metalness={0.12} />
       </mesh>
       {/* Gold inlay tracing the plot edge */}
       {[
-        { pos: [0, 0.005, PLOT_FRONT + 2.4] as [number, number, number], size: [PLOT_HALF_W * 2 + 8, 0.02, 0.28] as [number, number, number] },
-        { pos: [0, 0.005, PLOT_BACK - 1.6] as [number, number, number], size: [PLOT_HALF_W * 2 + 8, 0.02, 0.28] as [number, number, number] },
-        { pos: [-(PLOT_HALF_W + 3.6), 0.005, (PLOT_FRONT + PLOT_BACK) / 2] as [number, number, number], size: [0.28, 0.02, PLOT_FRONT - PLOT_BACK] as [number, number, number] },
-        { pos: [PLOT_HALF_W + 3.6, 0.005, (PLOT_FRONT + PLOT_BACK) / 2] as [number, number, number], size: [0.28, 0.02, PLOT_FRONT - PLOT_BACK] as [number, number, number] },
+        { pos: [0, 0.005, PLOT.front + 1.2], size: [PLOT.halfWidth * 2 + 8, 0.02, 0.26] },
+        { pos: [0, 0.005, PLOT.back - 1.6], size: [PLOT.halfWidth * 2 + 8, 0.02, 0.28] },
+        { pos: [-(PLOT.halfWidth + 3.6), 0.005, (PLOT.front + PLOT.back) / 2], size: [0.28, 0.02, PLOT.front - PLOT.back] },
+        { pos: [PLOT.halfWidth + 3.6, 0.005, (PLOT.front + PLOT.back) / 2], size: [0.28, 0.02, PLOT.front - PLOT.back] },
       ].map((edge, i) => (
-        <mesh key={`plot-edge-${i}`} position={edge.pos}>
-          <boxGeometry args={edge.size} />
+        <mesh key={`plot-edge-${i}`} position={edge.pos as [number, number, number]}>
+          <boxGeometry args={edge.size as [number, number, number]} />
           <meshBasicMaterial color="#b79356" transparent opacity={0.45} toneMapped={false} />
         </mesh>
       ))}
 
-      {/* Forecourt piazza in front of the entrance */}
-      <mesh position={[0, -0.02, FORECOURT_Z]}>
-        <boxGeometry args={[54, 0.08, 6.2]} />
-        <meshStandardMaterial color="#0e202a" roughness={0.84} metalness={0.16} />
-      </mesh>
-      {[-24, -18, -12, 12, 18, 24].map((x) => (
-        <mesh key={`pave-${x}`} position={[x, 0.025, FORECOURT_Z]}>
-          <boxGeometry args={[0.07, 0.01, 5.4]} />
-          <meshBasicMaterial color="#33505f" transparent opacity={0.4} toneMapped={false} />
-        </mesh>
-      ))}
-
-      {/* Driveway from the boulevard to the porte-cochère */}
-      <mesh position={[0, 0.0, FORECOURT_Z + 2.6]}>
-        <boxGeometry args={[DRIVEWAY_HALF * 2, 0.1, 8.4]} />
-        <meshStandardMaterial color="#101c24" roughness={0.78} metalness={0.14} />
-      </mesh>
-      {[-1, 1].map((side) => (
-        <mesh key={`drive-edge-${side}`} position={[side * 3.08, 0.062, FORECOURT_Z + 2.6]}>
-          <boxGeometry args={[0.1, 0.02, 8.1]} />
-          <meshBasicMaterial color="#d8b26a" transparent opacity={0.55} toneMapped={false} />
-        </mesh>
-      ))}
-
-      {/* Main Boulevard carriageway */}
-      <mesh position={[0, -0.01, ROAD_Z]}>
-        <boxGeometry args={[420, 0.06, 11.4]} />
-        <meshStandardMaterial color="#0a1116" roughness={0.9} metalness={0.08} />
-      </mesh>
-
-      {/* Near sidewalk, split around the site frontage */}
-      {[-1, 1].map((side) => (
-        <mesh key={`near-walk-${side}`} position={[side * 119, 0, 20.4]}>
-          <boxGeometry args={[150, 0.12, 5.7]} />
-          <meshStandardMaterial color="#13232d" roughness={0.9} />
-        </mesh>
-      ))}
-      {[-1, 1].map((side) => (
-        <mesh key={`near-kerb-${side}`} position={[side * 112.4, 0.03, NEAR_KERB_Z]}>
-          <boxGeometry args={[196, 0.2, 0.34]} />
-          <meshStandardMaterial color="#33434d" roughness={0.82} metalness={0.12} />
-        </mesh>
-      ))}
-      {/* Far sidewalk + far kerb */}
-      <mesh position={[0, 0, 36.4]}>
-        <boxGeometry args={[420, 0.2, 3.6]} />
-        <meshStandardMaterial color="#122029" roughness={0.9} />
-      </mesh>
-      <mesh position={[0, 0.02, 34.56]}>
-        <boxGeometry args={[420, 0.2, 0.32]} />
-        <meshStandardMaterial color="#33434d" roughness={0.82} metalness={0.12} />
-      </mesh>
-
-      {/* Double gold centre line */}
-      {[28.86, 29.14].map((z) => (
-        <mesh key={`centre-${z}`} position={[0, 0.025, z]}>
-          <boxGeometry args={[420, 0.02, 0.11]} />
-          <meshBasicMaterial color="#d9b46e" transparent opacity={0.62} toneMapped={false} />
-        </mesh>
-      ))}
-      {/* Lane dividers */}
-      {[26.7, 31.45].map((z) =>
-        dashPositions.map((x) => (
-          <mesh key={`dash-${z}-${x}`} position={[x, 0.025, z]}>
-            <boxGeometry args={[2.8, 0.02, 0.1]} />
-            <meshBasicMaterial color="#c3ccd1" transparent opacity={0.3} toneMapped={false} />
+      {/* Grade forecourt between the slab face and the kerb, with the entrance
+          cut through it so the driveway reads as a way in rather than paving. */}
+      {[-1, 1].map((side) => {
+        const inner = ENTRANCE.halfWidth
+        const outer = PLOT.halfWidth
+        const width = outer - inner
+        return (
+          <mesh key={`forecourt-${side}`} position={[side * (inner + width / 2), -0.01, (TOWER_HALF_DEPTH + PLOT.front) / 2]}>
+            <boxGeometry args={[width, 0.08, PLOT.front - TOWER_HALF_DEPTH]} />
+            <meshStandardMaterial color={PAVING_WARM} roughness={0.86} metalness={0.14} />
           </mesh>
-        )),
-      )}
-      {/* Zebra crossings flanking the entrance */}
+        )
+      })}
+      {/* Pavement joints across the forecourt */}
+      {[-36, -30, -24, -18, 18, 24, 30, 36].map((x) => (
+        <mesh key={`pave-${x}`} position={[x, 0.032, (TOWER_HALF_DEPTH + PLOT.front) / 2]}>
+          <boxGeometry args={[0.07, 0.01, PLOT.front - TOWER_HALF_DEPTH - 1.2]} />
+          <meshBasicMaterial color="#3a5563" transparent opacity={0.35} toneMapped={false} />
+        </mesh>
+      ))}
+
+      {/* The 46′ entrance: driveway from the kerb cut to the canopy */}
+      <mesh position={[0, 0.005, (TOWER_HALF_DEPTH + PLOT.front) / 2]}>
+        <boxGeometry args={[ENTRANCE.halfWidth * 2, 0.1, PLOT.front - TOWER_HALF_DEPTH]} />
+        <meshStandardMaterial color="#0e1a21" roughness={0.8} metalness={0.16} />
+      </mesh>
+      {[-1, 1].map((side) => (
+        <mesh key={`entrance-edge-${side}`} position={[side * (ENTRANCE.halfWidth - 0.1), 0.06, (TOWER_HALF_DEPTH + PLOT.front) / 2]}>
+          <boxGeometry args={[0.12, 0.02, PLOT.front - TOWER_HALF_DEPTH - 0.4]} />
+          <meshBasicMaterial color="#d8b26a" transparent opacity={0.6} toneMapped={false} />
+        </mesh>
+      ))}
+
+      {/* ── Near service road ─────────────────────────────────────────── */}
+      <mesh position={[0, -0.01, (NEAR_SERVICE.from + NEAR_SERVICE.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.06, bandWidth(NEAR_SERVICE)]} />
+        <meshStandardMaterial color={ASPHALT} roughness={0.9} metalness={0.08} />
+      </mesh>
+      {/* Broad paved drop-off apron in front of the entrance, as in the film */}
+      <mesh position={[0, 0.004, NEAR_SERVICE.from + 2.2]}>
+        <boxGeometry args={[ENTRANCE.halfWidth * 2 + 10, 0.02, 4.2]} />
+        <meshStandardMaterial color={ASPHALT_LIGHT} roughness={0.84} metalness={0.14} />
+      </mesh>
+
+      {/* Near footpath: the paving a visitor walks on between kerb and shopfront */}
+      <mesh position={[0, 0.005, PLOT.front - 0.1]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.11, 1.4]} />
+        <meshStandardMaterial color={PAVING} roughness={0.9} />
+      </mesh>
+      {/* Kerb, broken at the entrance cut */}
+      {[-1, 1].map((side) => {
+        const inner = ENTRANCE.halfWidth
+        return (
+          <mesh key={`near-kerb-${side}`} position={[side * (inner + (ROAD_EXTENT - inner) / 2), 0.04, PLOT.front]}>
+            <boxGeometry args={[ROAD_EXTENT - inner, 0.22, 0.34]} />
+            <meshStandardMaterial color={KERB} roughness={0.82} metalness={0.12} />
+          </mesh>
+        )
+      })}
+      {/* Kerb nosing catches the sun along the whole frontage */}
+      {[-1, 1].map((side) => (
+        <mesh key={`kerb-lip-${side}`} position={[side * (ENTRANCE.halfWidth + (ROAD_EXTENT - ENTRANCE.halfWidth) / 2), 0.16, PLOT.front]}>
+          <boxGeometry args={[ROAD_EXTENT - ENTRANCE.halfWidth, 0.03, 0.36]} />
+          <meshBasicMaterial color="#7d878c" transparent opacity={0.5} toneMapped={false} />
+        </mesh>
+      ))}
+
+      {/* Lane markings on the near service road, gap at the entrance */}
+      {laneDashes(NEAR_SERVICE.from + bandWidth(NEAR_SERVICE) / 2, 0.24)}
+
+      {/* ── Verge, near carriageway, median ──────────────────────────── */}
+      <mesh position={[0, -0.005, (NEAR_VERGE.from + NEAR_VERGE.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.09, bandWidth(NEAR_VERGE)]} />
+        <meshStandardMaterial color={VERGE} roughness={0.94} />
+      </mesh>
+      <mesh position={[0, -0.01, (NEAR_CARRIAGE.from + NEAR_CARRIAGE.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.06, bandWidth(NEAR_CARRIAGE)]} />
+        <meshStandardMaterial color={ASPHALT} roughness={0.9} metalness={0.08} />
+      </mesh>
+      {laneDashes(LANES.nearCarriageOuter + 1.9, 0.3)}
+
+      {/* Planted median, raised with a kerb both sides */}
+      <mesh position={[0, 0.07, (MEDIAN.from + MEDIAN.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.22, bandWidth(MEDIAN)]} />
+        <meshStandardMaterial color={VERGE} roughness={0.92} />
+      </mesh>
+      {[MEDIAN.from, MEDIAN.to].map((z) => (
+        <mesh key={`median-kerb-${z}`} position={[0, 0.11, z]}>
+          <boxGeometry args={[ROAD_EXTENT * 2, 0.26, 0.24]} />
+          <meshStandardMaterial color={KERB} roughness={0.82} metalness={0.1} />
+        </mesh>
+      ))}
+
+      {/* ── Far carriageway, verge, far service road, far footpath ───── */}
+      <mesh position={[0, -0.01, (FAR_CARRIAGE.from + FAR_CARRIAGE.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.06, bandWidth(FAR_CARRIAGE)]} />
+        <meshStandardMaterial color={ASPHALT} roughness={0.9} metalness={0.08} />
+      </mesh>
+      {laneDashes(LANES.farCarriageInner + 1.9, 0.3)}
+
+      <mesh position={[0, -0.005, (FAR_VERGE.from + FAR_VERGE.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.1, bandWidth(FAR_VERGE)]} />
+        <meshStandardMaterial color={KERB} roughness={0.9} />
+      </mesh>
+      <mesh position={[0, -0.01, (FAR_SERVICE.from + FAR_SERVICE.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.06, bandWidth(FAR_SERVICE)]} />
+        <meshStandardMaterial color={ASPHALT} roughness={0.9} metalness={0.08} />
+      </mesh>
+      {laneDashes(LANES.farServiceInner + 1.95, 0.22)}
+      <mesh position={[0, 0.005, (FAR_WALK.from + FAR_WALK.to) / 2]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.12, bandWidth(FAR_WALK)]} />
+        <meshStandardMaterial color={PAVING} roughness={0.9} />
+      </mesh>
+      {/* Far kerb */}
+      <mesh position={[0, 0.04, FAR_WALK.from]}>
+        <boxGeometry args={[ROAD_EXTENT * 2, 0.22, 0.32]} />
+        <meshStandardMaterial color={KERB} roughness={0.82} metalness={0.12} />
+      </mesh>
+
+      {/* Zebra crossings either side of the entrance, across all four lanes */}
       {crosswalks.map((cx) =>
         Array.from({ length: 8 }, (_, i) => cx - 3.85 + i * 1.1).map((x) => (
-          <mesh key={`zebra-${cx}-${x}`} position={[x, 0.025, ROAD_Z]}>
-            <boxGeometry args={[0.56, 0.02, 10.2]} />
-            <meshBasicMaterial color="#cfd6d8" transparent opacity={0.3} toneMapped={false} />
+          <mesh key={`zebra-${cx}-${x}`} position={[x, 0.032, (NEAR_CARRIAGE.from + FAR_CARRIAGE.to) / 2]}>
+            <boxGeometry args={[0.56, 0.02, FAR_CARRIAGE.to - NEAR_CARRIAGE.from - 1.2]} />
+            <meshBasicMaterial color="#cfd6d8" transparent opacity={0.26} toneMapped={false} />
           </mesh>
         )),
       )}
-      {[-34.6, 34.6].map((x) => (
-        <mesh key={`stop-${x}`} position={[x, 0.025, 28.95]}>
-          <boxGeometry args={[0.22, 0.02, 5.4]} />
-          <meshBasicMaterial color="#c3ccd1" transparent opacity={0.3} toneMapped={false} />
+      {/* Stop bars on the approach to each crossing */}
+      {crosswalks.map((cx) => (
+        <mesh key={`stop-${cx}`} position={[cx + 4.4, 0.032, (NEAR_CARRIAGE.from + NEAR_CARRIAGE.to) / 2]}>
+          <boxGeometry args={[0.2, 0.02, bandWidth(NEAR_CARRIAGE) - 0.8]} />
+          <meshBasicMaterial color="#c3ccd1" transparent opacity={0.28} toneMapped={false} />
         </mesh>
       ))}
 
-      {/* Porte-cochère at the middle of the 256′ frontage */}
-      <mesh position={[0, 1.34, 22.4]}>
-        <boxGeometry args={[7.2, 2.64, 0.14]} />
+      {/* ── Porte-cochère and the 46′ entrance canopy ─────────────────── */}
+      <mesh position={[0, 1.34, ENTRANCE.canopyFrom - 0.2]}>
+        <boxGeometry args={[ENTRANCE.halfWidth * 2 - 4, 2.64, 0.14]} />
         <meshStandardMaterial color="#03080c" roughness={0.35} metalness={0.4} />
       </mesh>
       {[-1, 1].map((side) => (
-        <mesh key={`portal-post-${side}`} position={[side * 3.72, 1.42, 22.44]}>
+        <mesh key={`portal-post-${side}`} position={[side * 3.72, 1.42, ENTRANCE.canopyFrom - 0.16]}>
           <boxGeometry args={[0.18, 2.82, 0.22]} />
-          <meshStandardMaterial color="#b08a52" roughness={0.34} metalness={0.72} />
+          <meshStandardMaterial color="#a9834f" roughness={0.34} metalness={0.72} />
         </mesh>
       ))}
-      <mesh position={[0, 2.86, 22.44]}>
-        <boxGeometry args={[7.7, 0.22, 0.26]} />
-        <meshStandardMaterial color="#c39a5d" roughness={0.34} metalness={0.72} />
+      <mesh position={[0, 2.86, ENTRANCE.canopyFrom - 0.16]}>
+        <boxGeometry args={[8.1, 0.22, 0.26]} />
+        <meshStandardMaterial color="#bd9356" roughness={0.34} metalness={0.72} />
       </mesh>
 
-      {/* Canopy slab */}
-      <mesh position={[0, 3.6, 25.4]}>
-        <boxGeometry args={[10.4, 0.3, 6.6]} />
+      {/* Canopy slab over the drop-off, deeper than before so it reads at street level */}
+      <mesh position={[0, ENTRANCE.canopyY, (ENTRANCE.canopyFrom + ENTRANCE.canopyTo) / 2]}>
+        <boxGeometry args={[ENTRANCE.halfWidth * 2 + 2.4, 0.3, ENTRANCE.canopyTo - ENTRANCE.canopyFrom]} />
         <meshStandardMaterial color="#152932" roughness={0.5} metalness={0.45} />
       </mesh>
-      <mesh position={[0, 3.6, 28.68]}>
-        <boxGeometry args={[10.46, 0.07, 0.08]} />
-        <meshBasicMaterial color="#f0c983" toneMapped={false} />
-      </mesh>
-      {[-1, 1].map((side) => (
-        <mesh key={`fascia-${side}`} position={[side * 5.22, 3.6, 25.4]}>
-          <boxGeometry args={[0.08, 0.07, 6.64]} />
+      {/* Lit fascia round the canopy edge */}
+      {[
+        { pos: [0, ENTRANCE.canopyY, ENTRANCE.canopyTo] as [number, number, number], size: [ENTRANCE.halfWidth * 2 + 2.5, 0.07, 0.08] as [number, number, number] },
+        { pos: [0, ENTRANCE.canopyY, ENTRANCE.canopyFrom] as [number, number, number], size: [ENTRANCE.halfWidth * 2 + 2.5, 0.07, 0.08] as [number, number, number] },
+        { pos: [-(ENTRANCE.halfWidth + 1.15), ENTRANCE.canopyY, (ENTRANCE.canopyFrom + ENTRANCE.canopyTo) / 2] as [number, number, number], size: [0.08, 0.07, ENTRANCE.canopyTo - ENTRANCE.canopyFrom] as [number, number, number] },
+        { pos: [ENTRANCE.halfWidth + 1.15, ENTRANCE.canopyY, (ENTRANCE.canopyFrom + ENTRANCE.canopyTo) / 2] as [number, number, number], size: [0.08, 0.07, ENTRANCE.canopyTo - ENTRANCE.canopyFrom] as [number, number, number] },
+      ].map((edge, i) => (
+        <mesh key={`canopy-lit-${i}`} position={edge.pos}>
+          <boxGeometry args={edge.size} />
           <meshBasicMaterial color="#f0c983" toneMapped={false} />
         </mesh>
       ))}
-      {[-2.6, 0, 2.6].map((x) => (
-        <mesh key={`strip-${x}`} position={[x, 3.43, 25.4]}>
-          <boxGeometry args={[0.12, 0.03, 5.8]} />
+      {/* Soffit lines under the canopy */}
+      {[-4.4, 0, 4.4].map((x) => (
+        <mesh key={`soffit-${x}`} position={[x, ENTRANCE.canopyY - 0.17, (ENTRANCE.canopyFrom + ENTRANCE.canopyTo) / 2]}>
+          <boxGeometry args={[0.12, 0.03, ENTRANCE.canopyTo - ENTRANCE.canopyFrom - 0.8]} />
           <meshBasicMaterial color="#ffdca4" toneMapped={false} />
         </mesh>
       ))}
 
-      {/* Illuminated fascia sign across the canopy, as on the developer's render */}
-      <mesh position={[0, 3.6, 28.72]}>
-        <boxGeometry args={[10.2, 0.34, 0.05]} />
+      {/* Illuminated fascia sign on the canopy face */}
+      <mesh position={[0, ENTRANCE.canopyY, ENTRANCE.canopyTo + 0.04]}>
+        <boxGeometry args={[11.4, 0.4, 0.06]} />
         <meshStandardMaterial color="#0b161c" roughness={0.5} metalness={0.4} />
       </mesh>
-      <Html position={[0, 3.6, 28.78]} center zIndexRange={[4, 2]} style={{ pointerEvents: 'none' }}>
+      <Html position={[0, ENTRANCE.canopyY, ENTRANCE.canopyTo + 0.09]} center zIndexRange={[4, 2]} style={{ pointerEvents: 'none' }}>
         <div className="tower-sign tower-sign--canopy">
           <span className="tower-sign__mark" aria-hidden="true" />
           <strong>SERENE HEIGHTS</strong>
         </div>
       </Html>
-      <pointLight position={[0, 3.2, 27.4]} intensity={10} distance={10} decay={2} color="#ffd9a0" />
-      {/* Bronze columns */}
-      {[-4.6, 4.6].map((x) =>
-        [23.0, 28.0].map((z) => (
-          <group key={`col-${x}-${z}`} position={[x, 0, z]}>
+      <pointLight position={[0, ENTRANCE.canopyY - 0.6, (ENTRANCE.canopyFrom + ENTRANCE.canopyTo) / 2]} intensity={16} distance={14} decay={2} color="#ffd9a0" />
+
+      {/* Bronze columns carrying the canopy */}
+      {[-1, 1].map((side) =>
+        [ENTRANCE.canopyFrom + 1.2, ENTRANCE.canopyTo - 1.2].map((z) => (
+          <group key={`col-${side}-${z}`} position={[side * (ENTRANCE.halfWidth * 0.5 + 1.9), 0, z]}>
             <mesh position={[0, 0.1, 0]}>
-              <cylinderGeometry args={[0.32, 0.36, 0.2, 12]} />
+              <cylinderGeometry args={[0.3, 0.34, 0.2, 12]} />
               <meshStandardMaterial color="#3d3427" roughness={0.5} metalness={0.5} />
             </mesh>
-            <mesh position={[0, 1.82, 0]}>
-              <cylinderGeometry args={[0.2, 0.23, 3.24, 12]} />
-              <meshStandardMaterial color="#b48d55" roughness={0.3} metalness={0.78} />
+            <mesh position={[0, ENTRANCE.canopyY / 2, 0]}>
+              <cylinderGeometry args={[0.19, 0.22, ENTRANCE.canopyY - 0.3, 12]} />
+              <meshStandardMaterial color="#ab854f" roughness={0.3} metalness={0.78} />
             </mesh>
-            <mesh position={[0, 3.34, 0]}>
-              <cylinderGeometry args={[0.3, 0.24, 0.14, 12]} />
-              <meshStandardMaterial color="#8f6f42" roughness={0.35} metalness={0.7} />
+            <mesh position={[0, ENTRANCE.canopyY - 0.24, 0]}>
+              <cylinderGeometry args={[0.28, 0.23, 0.14, 12]} />
+              <meshStandardMaterial color="#8a6a42" roughness={0.35} metalness={0.7} />
             </mesh>
           </group>
         )),
       )}
-      {/* Brass bollards edging the driveway */}
+
+      {/* Brass bollards edging the entrance driveway */}
       {[-1, 1].map((side) =>
-        [24.2, 26.1, 28.0, 29.9].map((z) => (
-          <group key={`bollard-${side}-${z}`} position={[side * 3.62, 0.05, z]}>
+        [TOWER_HALF_DEPTH + 1.4, TOWER_HALF_DEPTH + 4.4, PLOT.front - 2.4, PLOT.front - 0.5].map((z) => (
+          <group key={`bollard-${side}-${z}`} position={[side * (ENTRANCE.halfWidth - 0.55), 0.05, z]}>
             <mesh position={[0, 0.35, 0]}>
               <cylinderGeometry args={[0.085, 0.11, 0.7, 10]} />
               <meshStandardMaterial color="#a9854f" roughness={0.34} metalness={0.75} />
@@ -635,31 +779,38 @@ function SiteContext() {
         )),
       )}
 
-      {/* Landscaped edges along the frontage */}
-      {[-38, -32, 32, 38].map((x) => (
-        <group key={`edge-planter-${x}`} position={[x, 0.05, 20.4]}>
+      {/* Landscaped edges and the palm line along the frontage */}
+      {[-33, 33, 40].map((x) => (
+        <group key={`edge-planter-${x}`} position={[x, 0.05, 21.6]}>
           <mesh position={[0, 0.3, 0]}>
-            <boxGeometry args={[4.2, 0.6, 1.5]} />
+            <boxGeometry args={[4.6, 0.6, 1.5]} />
             <meshStandardMaterial color="#1b2b24" roughness={0.9} />
           </mesh>
         </group>
       ))}
+      {palms.map((x) => (
+        <Palm key={`palm-${x}`} x={x} z={22.8} scale={x % 8 === 0 ? 1.08 : 0.94} />
+      ))}
 
-      {/* Entrance lighting */}
-      <pointLight position={[0, 3.05, 25.2]} intensity={34} distance={18} decay={2} color="#ffcb8a" />
-      <pointLight position={[0, 4.6, 30.2]} intensity={22} distance={16} decay={2} color="#ffbf7a" />
+      {/* Entrance and forecourt lighting */}
+      <pointLight position={[0, 3.05, 14]} intensity={26} distance={18} decay={2} color="#ffcb8a" />
+      <pointLight position={[0, 4.4, PLOT.front - 1]} intensity={18} distance={16} decay={2} color="#ffbf7a" />
 
       {/* Street trees */}
       {trees.map((tree, index) => (
         <SimpleTree key={index} position={[tree.x, 0, tree.z]} scale={tree.s} />
       ))}
 
-      {/* Street lamps along both kerbs */}
+      {/* Street lamps along the near footpath and the median */}
       {nearLamps.map((x) => (
-        <StreetLamp key={`near-lamp-${x}`} x={x} z={22.32} arm={1} glowZ={2.1} />
+        <StreetLamp key={`near-lamp-${x}`} x={x} z={PLOT.front - 0.9} arm={1} glowZ={1.9} />
       ))}
       {farLamps.map((x) => (
-        <StreetLamp key={`far-lamp-${x}`} x={x} z={35.86} arm={-1} glowZ={-2.0} />
+        <StreetLamp key={`far-lamp-${x}`} x={x} z={FAR_WALK.from - 0.7} arm={-1} glowZ={-1.9} />
+      ))}
+      {/* Median lamp columns, shorter, lighting both carriageways */}
+      {[-62, 20, 70].map((x) => (
+        <StreetLamp key={`median-lamp-${x}`} x={x} z={(MEDIAN.from + MEDIAN.to) / 2} arm={1} glowZ={-4.2} />
       ))}
     </group>
   )
@@ -692,6 +843,8 @@ function SceneContent() {
       <group position={[0, 0, 0]}>
         <Tower />
       </group>
+
+      <CarRamp />
 
       {driveMode && <VehicleDrive />}
 

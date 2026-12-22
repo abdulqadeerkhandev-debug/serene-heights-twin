@@ -16,6 +16,7 @@ import { CrmModal } from './components/CrmModal'
 import { NexoraModal } from './components/NexoraModal'
 import { AdminModal } from './components/AdminModal'
 import { PlanViewer } from './components/PlanViewer'
+import { MassingIllustration } from './components/MassingIllustration'
 import { TvcTour } from './components/TvcTour'
 import { AvailabilityBoard, StockChip } from './components/AvailabilityBoard'
 import { DriveHud } from './components/DriveHud'
@@ -87,8 +88,13 @@ export default function App() {
             )}
           </div>
           {stageView === '2d' && (
-            <div className="stage-plan">
-              <PlanViewer onClose={() => setStageView('3d')} />
+            <div className="stage-plan stage-plan--split">
+              <div className="stage-plan__sheet">
+                <PlanViewer onClose={() => setStageView('3d')} />
+              </div>
+              <div className="stage-plan__massing">
+                <MassingIllustration />
+              </div>
             </div>
           )}
           {stageView === 'tour' && <TvcTour />}

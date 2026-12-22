@@ -101,8 +101,8 @@ export const DRIVE_KEYS: Array<{ keys: string[]; label: string }> = [
   { keys: ['S', '↓'], label: 'Brake / reverse' },
   { keys: ['A', 'D', '←', '→'], label: 'Steer' },
   { keys: ['Space'], label: 'Handbrake' },
-  { keys: ['E'], label: 'Car lift up' },
-  { keys: ['Q'], label: 'Car lift down' },
+  { keys: ['E'], label: 'Ramp up one deck' },
+  { keys: ['Q'], label: 'Ramp down one deck' },
   { keys: ['C'], label: 'Chase / bonnet camera' },
   { keys: ['Esc'], label: 'Exit drive' },
 ]
