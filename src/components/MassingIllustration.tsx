@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, type KeyboardEvent } from 'react'
 import { FLOORS, ZONES, type ZoneId } from '../data/project'
 import { useProjectStore } from '../store/useProjectStore'
 import {
@@ -486,10 +486,20 @@ function LevelDetail({ level, tone }: { level: LevelBox; tone: (typeof TONE)[Zon
 interface MassingIllustrationProps {
   /** Dimmer, tighter treatment for the right rail. */
   compact?: boolean
+  /**
+   * Make the levels clickable. Off for the rail and project-page copies: those
+   * are illustration, and adding 24 tab stops each would make the surrounding
+   * panel a keyboard maze.
+   */
+  interactive?: boolean
   className?: string
 }
 
-export function MassingIllustration({ compact = false, className = '' }: MassingIllustrationProps) {
+export function MassingIllustration({
+  compact = false,
+  interactive = true,
+  className = '',
+}: MassingIllustrationProps) {
   const selectFloor = useProjectStore((state) => state.selectFloor)
   const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
   const [hovered, setHovered] = useState<string | null>(null)
@@ -537,12 +547,16 @@ export function MassingIllustration({ compact = false, className = '' }: Massing
   const plate = boxFaces(-TOWER_HALF_WIDTH, TOWER_HALF_WIDTH, -TOWER_HALF_DEPTH, TOWER_HALF_DEPTH, -1.1, 0)
 
   return (
-    <div className={`massing${compact ? ' massing--compact' : ''} ${className}`.trim()}>
+    <div className={`massing${compact ? ' massing--compact' : ''}${interactive ? '' : ' massing--static'} ${className}`.trim()}>
       <svg
         className="massing__svg"
         viewBox={`${view.x.toFixed(1)} ${view.y.toFixed(1)} ${view.w.toFixed(1)} ${view.h.toFixed(1)}`}
         role="img"
-        aria-label="Axonometric massing of the 24-level tower, its boulevard frontage and the car ramp"
+        aria-label={
+          interactive
+            ? 'Interactive axonometric of the 24-level tower, its boulevard frontage and the car ramp. Hover a level to name it, click to open it.'
+            : 'Axonometric of the 24-level tower, its boulevard frontage and the car ramp.'
+        }
         preserveAspectRatio="xMidYMid meet"
       >
         <defs>
@@ -609,21 +623,27 @@ export function MassingIllustration({ compact = false, className = '' }: Massing
             <g
               key={level.id}
               className={`massing__level${picked ? ' is-picked' : ''}`}
-              role="button"
-              tabIndex={0}
-              aria-label={`${level.code} ${level.name}, ${level.height.toFixed(1)} metres high`}
-              aria-pressed={picked}
-              onPointerEnter={() => setHovered(level.id)}
-              onPointerLeave={() => setHovered((current) => (current === level.id ? null : current))}
-              onFocus={() => setHovered(level.id)}
-              onBlur={() => setHovered((current) => (current === level.id ? null : current))}
-              onClick={() => selectFloor(level.id)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  selectFloor(level.id)
-                }
-              }}
+              {...(interactive
+                ? {
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-label': `${level.code} ${level.name}, ${level.height.toFixed(1)} metres high`,
+                    'aria-pressed': picked,
+                    onPointerEnter: () => setHovered(level.id),
+                    onPointerLeave: () =>
+                      setHovered((current) => (current === level.id ? null : current)),
+                    onFocus: () => setHovered(level.id),
+                    onBlur: () =>
+                      setHovered((current) => (current === level.id ? null : current)),
+                    onClick: () => selectFloor(level.id),
+                    onKeyDown: (event: KeyboardEvent<SVGGElement>) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        selectFloor(level.id)
+                      }
+                    },
+                  }
+                : {})}
             >
               <polygon points={faces.top} fill={tone.top} />
               <polygon
@@ -741,7 +761,7 @@ export function MassingIllustration({ compact = false, className = '' }: Massing
           <>
             <strong>24 levels</strong>
             <span>94′ × 256′ sanctioned hall</span>
-            <em>Hover a level to name it · click to open it</em>
+            <em>{interactive ? 'Hover a level to name it · click to open it' : 'Levels 01–24 · zone bands to scale'}</em>
           </>
         )}
       </div>

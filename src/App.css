@@ -9243,6 +9243,21 @@
   transition: opacity 0.16s ease;
 }
 
+/* On a read-only copy (rail, project page) nothing is picked and nothing
+   hovers, so the detail panels stay as drawn. */
+.massing--static .massing__level {
+  cursor: default;
+}
+
+.massing--static .massing__level polygon {
+  transition: none;
+}
+
+.massing--static .massing__level:hover polygon,
+.massing--static .massing__level:focus-visible polygon {
+  filter: none;
+}
+
 .massing__level polygon {
   transition: fill 0.16s ease;
 }

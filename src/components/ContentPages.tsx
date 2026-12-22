@@ -195,7 +195,7 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
           </div>
         </div>
         <div className="data-status-media data-status-media--massing">
-          <MassingIllustration />
+          <MassingIllustration interactive={false} />
           <div className="data-status-media-cap">
             <span>3D massing illustration</span>
             <small>Drawn from the sanctioned 24-level set</small>

@@ -88,7 +88,7 @@ The explorer describes the building two ways, on purpose:
 
 The illustration is hand-rolled plain SVG with an orthographic projection — no GPU, no canvas, no dependency. That matters twice: it renders on the locked-down machines where WebGL is off and the 3D stage falls back to a notice, and it prints.
 
-Every number in it is read from the same modules as the 3D stage (`FLOORS`, `street.ts`, `rampLayout.ts`), so it cannot drift. It is a working diagram, not a picture: hovering a level names it, clicking it selects that floor everywhere else in the gallery.
+Every number in it is read from the same modules as the 3D stage (`FLOORS`, `street.ts`, `rampLayout.ts`), so it cannot drift. The copy beside the sheet is a working diagram: hovering a level names it, clicking it selects that floor everywhere else in the gallery. The compact copy in the rail and the one on the project page are read-only illustrations (`interactive={false}`), so they add no tab stops to those panels.
 
 The elevation treatment follows the film rather than a generic box:
 

@@ -372,7 +372,7 @@ function EmptyRightPanel() {
         The building is modelled as an interactive stack. Hover any level to see its shops, parking decks or
         residences, then click to zoom in, isolate it and check availability.
       </p>
-      <MassingIllustration compact />
+      <MassingIllustration compact interactive={false} />
       <button type="button" className="btn btn--gold btn--wide empty-enquire" onClick={() => openLead()}>
         <MessageSquareText size={15} />
         Register your interest
