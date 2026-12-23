@@ -2,8 +2,34 @@ import { createContext, useContext, useEffect, useMemo } from 'react'
 import type { ThreeElements } from '@react-three/fiber'
 import { Edges, Html } from '@react-three/drei'
 import * as THREE from 'three'
-import { FLOORS, STATUS_META, ZONES, type Floor, type FloorStatus, type Unit, type ZoneId } from '../data/project'
+import { STATUS_META, ZONES, type FloorStatus, type ZoneId } from '../data/project'
 import { useProjectStore } from '../store/useProjectStore'
+import {
+  FT,
+  FRONT_FACE,
+  HALF_D,
+  HALF_W,
+  PASSAGE_W,
+  STACK,
+  TOWER_DEPTH,
+  TOWER_WIDTH,
+  layoutBays,
+  type StackItem,
+  type UnitBay,
+} from '../lib/towerLayout'
+import { XrayGhost, XrayLevel } from './Xray'
+
+export {
+  BUILDING_HEIGHT,
+  STACK,
+  TOWER_DEPTH,
+  TOWER_WIDTH,
+  layoutBays,
+  levelCenterY,
+  stackItemFor,
+  type StackItem,
+  type UnitBay,
+} from '../lib/towerLayout'
 import {
   bronzeFinish,
   louvreScreen,
@@ -38,59 +64,9 @@ import {
  * left on each floor" needs.
  */
 
-const FT = 0.3048
-/**
- * The sanctioned hall is 94′ deep and 256′ along the boulevard, so the long
- * frontage faces Main Boulevard. Units sit in two 43′ banks either side of the
- * 8′ central passage (43 + 8 + 43 = 94), stacked along the 256′ frontage.
- */
-export const TOWER_WIDTH = 256 * FT // 78.03 m along the boulevard
-export const TOWER_DEPTH = 94 * FT // 28.65 m into the plot
-const HALF_W = TOWER_WIDTH / 2
-const HALF_D = TOWER_DEPTH / 2
-const PASSAGE_W = 8 * FT
-const BANK_DEPTH = (TOWER_DEPTH - PASSAGE_W) / 2
-/** Boulevard face of the envelope: the plane every front elevation detail sits on. */
-const FRONT_FACE = HALF_D
 /** The opening in the west wall at each parking deck, onto the ramp landing. */
 const RAMP_DOOR = { z0: 5.6, z1: 10.6 }
-
-export interface StackItem {
-  floor: Floor
-  index: number
-  y: number
-  centerY: number
-  h: number
-}
-
-export const STACK: StackItem[] = (() => {
-  let cursor = 0
-  return FLOORS.map((floor, index) => {
-    const item: StackItem = {
-      floor,
-      index,
-      y: cursor,
-      centerY: cursor + floor.height / 2,
-      h: floor.height,
-    }
-    cursor += floor.height
-    return item
-  })
-})()
-
-export const BUILDING_HEIGHT = STACK[STACK.length - 1].y + STACK[STACK.length - 1].h
 export const ROOF_SLAB_EXTRA = 3.9
-
-export function stackItemFor(floorId: string | null): StackItem | undefined {
-  if (!floorId) return undefined
-  return STACK.find((item) => item.floor.id === floorId)
-}
-
-/** Centre of a level in world space, used by the right-rail focus and the label. */
-export function levelCenterY(floorId: string | null): number | null {
-  const item = stackItemFor(floorId)
-  return item ? item.centerY : null
-}
 
 /* ------------------------------------------------------------------ */
 /* Materials that respect the floor "ghost" and X-ray fade              */
@@ -294,75 +270,6 @@ function Car({ x, z, color }: { x: number; z: number; color: string }) {
       )}
     </group>
   )
-}
-
-/* ------------------------------------------------------------------ */
-/* Unit bays: true-scale layout of the drawings                         */
-/* ------------------------------------------------------------------ */
-
-export interface UnitBay {
-  unit: Unit
-  /** +1 = boulevard bank, -1 = rear bank. */
-  side: 1 | -1
-  /** Position and size in world metres. */
-  x: number
-  z: number
-  width: number
-  depth: number
-  /** Fraction along the frontage, used for lighting variety. */
-  t: number
-}
-
-/**
- * Lay the transcribed units onto the 94′ × 256′ plate. Units are split into the
- * boulevard and rear banks, sorted by the position their label occupies on the
- * sheet, then spread along the 256′ frontage in proportion to the width written
- * on the drawing (43′ modules on residence floors, 24′/36′ shop bays).
- */
-export function layoutBays(floor: Floor, units: Record<string, Unit>): UnitBay[] {
-  const list = floor.unitIds.map((id) => units[id]).filter(Boolean)
-  if (list.length === 0) return []
-
-  const banks: Record<'1' | '-1', Unit[]> = { '1': [], '-1': [] }
-  for (const unit of list) {
-    // Level 01 shops wrap the plot, so split by the label's vertical position;
-    // every other level splits by the label's left/right half of the sheet.
-    const key = floor.level === '01' ? ((unit.py ?? 50) > 50 ? '1' : '-1') : (unit.px ?? 50) > 50 ? '1' : '-1'
-    banks[key].push(unit)
-  }
-
-  const bays: UnitBay[] = []
-  for (const key of ['1', '-1'] as const) {
-    const side = Number(key) as 1 | -1
-    const bank = banks[key].slice().sort((a, b) => (b.px ?? 0) - (a.px ?? 0))
-    const totalWidth = bank.reduce((sum, unit) => sum + bayWidthFt(unit), 0) || 1
-    const scale = (TOWER_WIDTH / FT) / totalWidth
-    let cursor = -HALF_W
-    for (const unit of bank) {
-      const width = bayWidthFt(unit) * scale * FT
-      bays.push({
-        unit,
-        side,
-        x: cursor + width / 2,
-        z: side * (PASSAGE_W / 2 + BANK_DEPTH / 2),
-        width: width - 0.12,
-        depth: BANK_DEPTH - 0.12,
-        t: (cursor + width / 2 + HALF_W) / TOWER_WIDTH,
-      })
-      cursor += width
-    }
-  }
-  return bays
-}
-
-/** Frontage in feet from the drawing, falling back to area ÷ depth. */
-function bayWidthFt(unit: Unit): number {
-  const match = /^(\d+(?:\.\d+)?)/.exec((unit.dim ?? '').trim())
-  if (match) {
-    const value = Number(match[1])
-    if (Number.isFinite(value) && value > 4) return value
-  }
-  return Math.max(18, unit.areaSqft / 30)
 }
 
 /** A unit is "lit" when the current reveal/spotlight asks for it. */
@@ -1138,6 +1045,36 @@ function FloorGeometry({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
   return <RoofPlate item={item} />
 }
 
+/**
+ * The slab band around the top of a level, as a click target. Unit pick boxes
+ * cover the bays, so this thin rim is what catches a click on the projecting
+ * slab edge (front, east or west) and opens the floor itself.
+ */
+function FloorRimPick({ h, onPick }: { h: number; onPick: (point: THREE.Vector3) => void }) {
+  const rim: Array<{ position: [number, number, number]; size: [number, number, number] }> = [
+    { position: [0, h - 0.25, HALF_D + 0.6], size: [TOWER_WIDTH + 1.2, 0.5, 0.7] },
+    { position: [-(HALF_W + 0.6), h - 0.25, 0], size: [0.7, 0.5, TOWER_DEPTH + 1.2] },
+    { position: [HALF_W + 0.6, h - 0.25, 0], size: [0.7, 0.5, TOWER_DEPTH + 1.2] },
+  ]
+  return (
+    <>
+      {rim.map((piece, index) => (
+        <mesh
+          key={index}
+          position={piece.position}
+          onClick={(event) => {
+            event.stopPropagation()
+            onPick(event.point)
+          }}
+        >
+          <boxGeometry args={piece.size} />
+          <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+        </mesh>
+      ))}
+    </>
+  )
+}
+
 function LevelModel({ item }: { item: StackItem }) {
   const { floor, y, h } = item
   const units = useProjectStore((state) => state.units)
@@ -1145,70 +1082,89 @@ function LevelModel({ item }: { item: StackItem }) {
   const hoveredFloorId = useProjectStore((state) => state.hoveredFloorId)
   const selectedUnitId = useProjectStore((state) => state.selectedUnitId)
   const selectFloor = useProjectStore((state) => state.selectFloor)
-  const selectUnit = useProjectStore((state) => state.selectUnit)
+  const zoomToUnit = useProjectStore((state) => state.zoomToUnit)
+  const zoomToSpot = useProjectStore((state) => state.zoomToSpot)
   const setHoveredFloor = useProjectStore((state) => state.setHoveredFloor)
   const cameraGoal = useProjectStore((state) => state.cameraGoal)
   const xray = useProjectStore((state) => state.xray)
   const reveal = useProjectStore((state) => state.reveal)
-  const driveMode = useProjectStore((state) => state.driveMode)
 
   const active = selectedFloorId === floor.id
   const hovered = hoveredFloorId === floor.id
-  const zoneXray = xray !== 'off' && (xray === 'on' || xray === floor.zone)
+  const xrayOn = xray !== 'off'
+  // The X-ray zone being spotlighted: everything for `on`, one department for
+  // `shop` / `residence` / `parking`, and only the stock floors during a reveal.
+  const xrayZone = xrayOn && (xray === 'on' || xray === floor.zone)
+  const xrayShown = xrayZone && (reveal ? reveal.floorIds.includes(floor.id) : true)
+  const xrayGhost = xrayOn && !xrayShown
+
   // The reveal opens the levels that hold the stock in question and keeps the
   // rest of the stack translucent, so the answer is readable at a glance.
   const revealed = reveal ? reveal.floorIds.includes(floor.id) : false
   const ghosted =
-    (selectedFloorId !== null && !active && cameraGoal !== 'front' && !zoneXray) ||
-    (reveal !== null && !revealed)
+    !xrayOn &&
+    ((selectedFloorId !== null && !active && cameraGoal !== 'front') ||
+      (reveal !== null && !revealed))
   const baseFade = active ? 1 : ghosted ? (hovered ? 0.5 : 0.12) : hovered ? 0.94 : 1
-  // X-ray drops the envelope and keeps the open plates at full strength.
-  const shell = zoneXray ? (revealed || reveal === null ? 0.14 : 0.2) : 1
   const fade = revealed ? 1 : baseFade
+  const shell = 1
 
   const bays = useMemo(() => layoutBays(floor, units), [floor, units])
+  const detailed = fade > 0.5
+  const hasBays = bays.length > 0
+  // In the solid tower a level is clickable once it is legible, or as a whole
+  // when it has no unit picks at all (parking, roof, a ghosted level). In X-ray
+  // every lit level is live, whatever its zone.
+  const showUnitPicks = xrayOn ? xrayShown && hasBays : detailed && hasBays
+  const wholeLevelPick = xrayOn ? xrayShown && !hasBays : !hasBays || !detailed
+  const clickable = xrayOn ? xrayShown : hasBays ? detailed : true
 
   useEffect(() => {
-    if (hovered && !driveMode) {
+    if (hovered && clickable) {
       document.body.style.cursor = 'pointer'
       return () => {
         document.body.style.cursor = ''
       }
     }
     return undefined
-  }, [hovered, driveMode])
+  }, [hovered, clickable])
 
   const hitHeight = floor.zone === 'roof' ? h + 0.9 : h
   const hitCenterY = floor.zone === 'roof' ? hitHeight / 2 : h / 2
-  const detailed = fade > 0.5
 
   const value = useMemo(() => ({ fade, shell }), [fade, shell])
+
+  const openWholeLevel = (point?: THREE.Vector3) => {
+    if (xrayOn) {
+      zoomToSpot(floor.id, { x: point?.x ?? 0, y: point?.y ?? item.centerY, z: point?.z ?? 0 })
+    } else {
+      selectFloor(floor.id)
+    }
+  }
 
   return (
     <FadeContext.Provider value={value}>
       <group
         position={[0, y, 0]}
-        onClick={(event) => {
-          if (driveMode) return
-          event.stopPropagation()
-          selectFloor(floor.id)
-        }}
         onPointerOver={(event) => {
-          if (driveMode) return
+          if (!clickable) return
           event.stopPropagation()
           setHoveredFloor(floor.id)
         }}
         onPointerOut={(event) => {
-          if (driveMode) return
           event.stopPropagation()
-          setHoveredFloor(null)
+          if (useProjectStore.getState().hoveredFloorId === floor.id) setHoveredFloor(null)
         }}
       >
-        <FloorGeometry item={item} bays={bays} />
+        {xrayShown && <XrayLevel item={item} bays={bays} active={active} hovered={hovered} />}
+        {xrayGhost && <XrayGhost item={item} />}
 
-        {/* Per-unit pick targets, live once the level is legible */}
-        {detailed &&
-          !driveMode &&
+        {!xrayOn && <FloorGeometry item={item} bays={bays} />}
+
+        {/* Per-unit pick targets: live on the legible floor and everywhere in
+            X-ray. Clicking a bay zooms the camera to that unit, from whichever
+            side the visitor is looking. */}
+        {showUnitPicks &&
           bays.map((bay) => {
             const chosen = selectedUnitId === bay.unit.id
             return (
@@ -1217,40 +1173,63 @@ function LevelModel({ item }: { item: StackItem }) {
                 position={[bay.x, hitCenterY, bay.z]}
                 onClick={(event) => {
                   event.stopPropagation()
-                  selectFloor(floor.id)
-                  selectUnit(bay.unit.id)
+                  zoomToUnit(bay.unit.id)
                 }}
               >
                 <boxGeometry args={[bay.width + 0.12, h, bay.depth + 0.08]} />
                 <meshBasicMaterial
                   transparent
-                  opacity={chosen ? 0.16 : 0}
+                  opacity={xrayOn ? 0 : chosen ? 0.16 : 0}
                   depthWrite={false}
+                  colorWrite={!xrayOn}
                   color={chosen ? '#f4c676' : '#ffffff'}
                 />
-                {chosen && <Edges threshold={15} color="#f4c676" lineWidth={2} transparent opacity={0.95} />}
+                {!xrayOn && chosen && <Edges threshold={15} color="#f4c676" lineWidth={2} transparent opacity={0.95} />}
               </mesh>
             )
           })}
 
-        {/* Whole-level interaction volume */}
-        {!driveMode && (
-          <mesh position={[0, hitCenterY, 0]}>
+        {/* Whole-level pick target when no unit picks are live: parking decks,
+            the roof, and ghosted floors that should open on click. */}
+        {wholeLevelPick && (
+          <mesh
+            position={[0, hitCenterY, 0]}
+            onClick={(event) => {
+              event.stopPropagation()
+              openWholeLevel(event.point)
+            }}
+          >
             <boxGeometry args={[TOWER_WIDTH + 1.2, hitHeight, TOWER_DEPTH + 1.6]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-            {(active || hovered) && (
-              <Edges
-                threshold={15}
-                color={active ? '#f4c676' : '#9ed5ef'}
-                lineWidth={active ? 2.2 : 1.3}
-                transparent
-                opacity={active ? 0.9 : 0.6}
-              />
-            )}
           </mesh>
         )}
 
-        {active && !driveMode && (
+        {/* With unit picks live, the slab rim still opens the floor itself. */}
+        {showUnitPicks && (
+          <FloorRimPick
+            h={h}
+            onPick={(point) => {
+              if (xrayOn) zoomToSpot(floor.id, { x: point.x, y: point.y, z: point.z })
+              else selectFloor(floor.id)
+            }}
+          />
+        )}
+
+        {(active || hovered) && clickable && (
+          <mesh position={[0, hitCenterY, 0]}>
+            <boxGeometry args={[TOWER_WIDTH + 1.2, hitHeight, TOWER_DEPTH + 1.6]} />
+            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+            <Edges
+              threshold={15}
+              color={xrayOn ? (active ? '#ffd27d' : '#d5ebf5') : active ? '#f4c676' : '#9ed5ef'}
+              lineWidth={active ? 2.2 : 1.3}
+              transparent
+              opacity={active ? 0.9 : 0.6}
+            />
+          </mesh>
+        )}
+
+        {active && !xrayOn && (
           <Html
             position={[0, hitCenterY + hitHeight / 2 - 0.2, HALF_D + 1.6]}
             center

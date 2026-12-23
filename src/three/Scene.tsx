@@ -66,6 +66,7 @@ function CameraRig() {
   const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
   const cameraGoal = useProjectStore((state) => state.cameraGoal)
   const cameraNonce = useProjectStore((state) => state.cameraNonce)
+  const cameraFocus = useProjectStore((state) => state.cameraFocus)
   const reveal = useProjectStore((state) => state.reveal)
   const driveMode = useProjectStore((state) => state.driveMode)
 
@@ -106,6 +107,26 @@ function CameraRig() {
     if (lastNonce.current === cameraNonce && initialised.current) return
     lastNonce.current = cameraNonce
     initialised.current = true
+
+    // Tap-to-zoom: frame the bay or spot that was tapped from the side the
+    // visitor is already looking from, so a click in a side or rear view zooms
+    // in from that side instead of snapping to a fixed front pose. OrbitControls
+    // then orbits around the tapped point, because the target is moved there.
+    if ((cameraGoal === 'unit' || cameraGoal === 'spot') && cameraFocus) {
+      const direction = camera.position.clone().sub(ctrl.target)
+      if (direction.lengthSq() < 1e-4) direction.set(0.25, 0.35, 1)
+      direction.normalize()
+      if (direction.y < 0.08) {
+        direction.y = 0.08
+        direction.normalize()
+      }
+      const distance = cameraFocus.distance * Math.max(1, aspectScale)
+      desiredTarget.current.set(cameraFocus.x, cameraFocus.y, cameraFocus.z)
+      desiredPos.current.copy(desiredTarget.current).addScaledVector(direction, distance)
+      animating.current = true
+      ctrl.enabled = false
+      return
+    }
 
     const item = stackItemFor(selectedFloorId)
 
@@ -162,7 +183,7 @@ function CameraRig() {
 
     animating.current = true
     ctrl.enabled = false
-  }, [cameraGoal, cameraNonce, selectedFloorId, size.width, size.height, reveal, driveMode])
+  }, [cameraGoal, cameraNonce, cameraFocus, selectedFloorId, size.width, size.height, reveal, driveMode])
 
   useFrame((_, delta) => {
     const ctrl = controls.current
@@ -820,43 +841,56 @@ function SceneContent() {
   const xray = useProjectStore((state) => state.xray)
   const reveal = useProjectStore((state) => state.reveal)
   const xrayOn = xray !== 'off' || reveal !== null
+  // X-ray (outside the car) is a blueprint: the street drops away and the
+  // tower is drawn as a black-and-white line model you can orbit and tap.
+  // Inside the car the street stays, so the tower lines float over the drive.
+  const blueprint = xray !== 'off' && !driveMode
+
   return (
     <>
-      <color attach="background" args={['#071219']} />
+      <color attach="background" args={[blueprint ? '#02070b' : '#071219']} />
       {/* Fog fades distant buildings into the horizon haze; the sky dome ignores fog. */}
-      <fog attach="fog" args={['#132a3a', 260, 1900]} />
+      {!blueprint && <fog attach="fog" args={['#132a3a', 260, 1900]} />}
 
-      <SkyDome />
-      <ProceduralEnvironment />
+      {!blueprint && <SkyDome />}
+      {!blueprint && <ProceduralEnvironment />}
 
-      <ambientLight intensity={xrayOn ? 0.42 : 0.24} color="#a9c4d6" />
-      <hemisphereLight args={['#8fb6d6', '#0b141a', xrayOn ? 0.6 : 0.44]} />
-      <directionalLight position={[48, 40, 60]} intensity={2.7} color="#ffd2a1" />
-      <directionalLight position={[-40, 30, -20]} intensity={xrayOn ? 1.15 : 0.75} color="#6f9fd0" />
-      <pointLight position={[14, 46, 18]} intensity={40} distance={42} color="#ffd79e" />
+      <ambientLight intensity={blueprint ? 0.1 : xrayOn ? 0.42 : 0.24} color="#a9c4d6" />
+      <hemisphereLight args={['#8fb6d6', '#0b141a', blueprint ? 0.12 : xrayOn ? 0.6 : 0.44]} />
+      <directionalLight position={[48, 40, 60]} intensity={blueprint ? 0.2 : 2.7} color="#ffd2a1" />
+      <directionalLight position={[-40, 30, -20]} intensity={blueprint ? 0.1 : xrayOn ? 1.15 : 0.75} color="#6f9fd0" />
+      {!blueprint && <pointLight position={[14, 46, 18]} intensity={40} distance={42} color="#ffd79e" />}
 
-      <SiteContext />
-      <GulbergContext />
-      <Traffic />
+      {blueprint ? (
+        <gridHelper args={[420, 42, '#16303f', '#0b1c26']} position={[0, 0.01, 0]} />
+      ) : (
+        <>
+          <SiteContext />
+          <GulbergContext />
+          <Traffic />
+        </>
+      )}
 
       <group position={[0, 0, 0]}>
         <Tower />
       </group>
 
-      <CarRamp />
+      {!blueprint && <CarRamp />}
 
       {driveMode && <VehicleDrive />}
 
-      <ContactShadows
-        position={[0, 0.035, 0]}
-        opacity={0.62}
-        scale={110}
-        blur={2.6}
-        far={96}
-        resolution={512}
-        color="#020609"
-        frames={1}
-      />
+      {!blueprint && (
+        <ContactShadows
+          position={[0, 0.035, 0]}
+          opacity={0.62}
+          scale={110}
+          blur={2.6}
+          far={96}
+          resolution={512}
+          color="#020609"
+          frames={1}
+        />
+      )}
 
       <CameraRig />
     </>

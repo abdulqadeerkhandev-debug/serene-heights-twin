@@ -44,6 +44,7 @@ import { roleCan } from '../data/roles'
 import { useTenant } from '../lib/tenant'
 import { supportsWebGL } from '../three/GpuFallback'
 import { floorUnitSummary, summarizeFloor } from '../lib/units'
+import { floorAvailability } from '../lib/availability'
 import { PlanViewer } from './PlanViewer'
 import { MassingIllustration } from './MassingIllustration'
 
@@ -298,7 +299,7 @@ export function StageToolbar() {
               useProjectStore.setState({ reveal: null, availabilityOpen: false, revealOpen: false })
             }}
             aria-pressed={xray !== 'off'}
-            title="See through the façade to the unit plates inside"
+            title="3D X-ray: black-and-white line layout of every floor, with available units lit in gold. Orbit from any side and tap a unit to zoom in there."
           >
             <ScanEye size={14} />
             X-ray {xray === 'off' ? 'off' : 'on'}
@@ -342,8 +343,10 @@ export function StageToolbar() {
           )}
           <span className="orbit-hint">
             {driveMode
-              ? 'W A S D / arrows to drive · E ramp up · Q ramp down · C camera · Esc exits'
-              : 'Drag to orbit · scroll to zoom · hover to identify a floor · click to open'}
+              ? 'W A S D / arrows to drive · E ramp up · Q ramp down · C camera · click the tower or a shop floor to inspect · Esc exits'
+              : xray !== 'off'
+                ? 'X-ray line view · gold = available · drag to orbit from any side · click a unit to zoom in where you tap'
+                : 'Drag to orbit · scroll to zoom · hover to identify a floor · click to open'}
           </span>
         </>
       ) : (
@@ -359,8 +362,79 @@ export function StageToolbar() {
 /* Right rail: floor + unit detail                                      */
 /* ------------------------------------------------------------------ */
 
+/**
+ * A compact list of saleable floors with their live counts, used by the drive
+ * HUD rail ("pick a shop floor while you are in the car") and by the parking
+ * decks to point at the shops below. Counts come from the same availability
+ * arithmetic as the stock board and the X-ray tags, so public statuses stay masked.
+ */
+function FloorPicker({ zone, activeId }: { zone: ZoneId; activeId?: string | null }) {
+  const units = useProjectStore((state) => state.units)
+  const teamMode = useProjectStore((state) => state.teamMode)
+  const selectFloor = useProjectStore((state) => state.selectFloor)
+  const floors = FLOORS.filter((floor) => floor.zone === zone && floor.unitIds.length > 0)
+  if (floors.length === 0) return null
+  return (
+    <div className="floor-picker" role="list" aria-label={zone === 'shop' ? 'Shop floors' : 'Residence floors'}>
+      {floors.map((floor) => {
+        const row = floorAvailability(floor, units, teamMode)
+        const active = activeId === floor.id
+        return (
+          <button
+            key={floor.id}
+            type="button"
+            role="listitem"
+            className={`floor-row floor-picker__row${active ? ' is-active' : ''}${row.available === 0 ? ' is-empty' : ''}`}
+            onClick={() => selectFloor(floor.id)}
+            aria-pressed={active}
+          >
+            <span className="floor-code">{floor.code}</span>
+            <span className="floor-row-copy">
+              <strong>{floor.name}</strong>
+              <small>
+                {row.available} of {row.total} available
+                {!teamMode && row.hidden > 0 ? ` · ${row.hidden} on request` : ''}
+              </small>
+            </span>
+            <ChevronRight size={15} className="floor-chevron" />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function EmptyRightPanel() {
   const openLead = useProjectStore((state) => state.openLead)
+  const driveMode = useProjectStore((state) => state.driveMode)
+  if (driveMode) {
+    return (
+      <div className="detail-empty detail-empty--drive">
+        <div className="detail-empty-icon">
+          <Car size={22} />
+        </div>
+        <p className="eyebrow eyebrow--gold">Drive mode · inspect from the car</p>
+        <h2>Pick a floor to see its shops</h2>
+        <p className="detail-lead">
+          The ramp opens onto the parking decks (L08–L17). Shops and showrooms sit on L01–L07 below: choose a
+          floor here — or click any floor on the tower in 3D — to open its plan, shops, availability and prices.
+          The car stays exactly where it is; exit drive mode and the camera flies to what you were reading.
+        </p>
+        <div className="floor-picker-group">
+          <p className="eyebrow eyebrow--gold">
+            <Store size={12} /> Shops &amp; showrooms · L01–L07
+          </p>
+          <FloorPicker zone="shop" />
+        </div>
+        <div className="floor-picker-group">
+          <p className="eyebrow eyebrow--gold">
+            <Home size={12} /> Residences · L18–L23
+          </p>
+          <FloorPicker zone="residence" />
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="detail-empty">
       <div className="detail-empty-icon">
@@ -625,7 +699,7 @@ function RightPanel() {
   const selectedUnitId = useProjectStore((state) => state.selectedUnitId)
   const units = useProjectStore((state) => state.units)
   const teamMode = useProjectStore((state) => state.teamMode)
-  const selectUnit = useProjectStore((state) => state.selectUnit)
+  const zoomToUnit = useProjectStore((state) => state.zoomToUnit)
   const clearFloor = useProjectStore((state) => state.clearFloor)
   const openLead = useProjectStore((state) => state.openLead)
   const stageView = useProjectStore((state) => state.stageView)
@@ -752,7 +826,7 @@ function RightPanel() {
                     key={unit.id}
                     type="button"
                     className={`unit-card${active ? ' is-active' : ''}`}
-                    onClick={() => selectUnit(unit.id)}
+                    onClick={() => zoomToUnit(unit.id)}
                     aria-pressed={active}
                   >
                     <span className="unit-card-code">{unit.code}</span>
@@ -811,6 +885,18 @@ function RightPanel() {
                 Call sales
               </a>
             </div>
+            {floor.zone === 'parking' && (
+              <div className="shop-jump">
+                <p className="eyebrow eyebrow--gold">
+                  <Store size={12} /> Shops inside the building · L01–L07
+                </p>
+                <p className="shop-jump__lead">
+                  This level is parking only. The shops and showrooms are on the seven floors below — open one
+                  to see its shops, availability and prices, and tap a bay in the 3D view to zoom into it.
+                </p>
+                <FloorPicker zone="shop" />
+              </div>
+            )}
           </>
         )}
 

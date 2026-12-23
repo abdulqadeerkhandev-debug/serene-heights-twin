@@ -194,7 +194,7 @@ function zonePrompt(s: DriveState): string {
       const downText = dn ? `Q · descend to ${levelLabel(dn)}` : 'Q · descend to the forecourt'
       return `At the ramp landing · ${upText}   |   ${downText}`
     }
-    return `${levelLabel(s.levelId)} · drive along the deck — the ramp landing is at the west end`
+    return `${levelLabel(s.levelId)} · drive along the deck — ramp landing at the west end · click the tower or pick a shop floor on the right to see shops`
   }
   if (inCourt(s.x, s.z)) {
     // A car facing the road is on its way out: point it at the kerb cut

@@ -29,12 +29,13 @@ import {
   type SiteUpdateInput,
 } from '../data/site'
 import { emitNexoraEvent } from '../lib/nexora'
+import { HALF_D, HALF_W, stackItemFor, unitWorldCenter } from '../lib/towerLayout'
 import { getTenant } from '../lib/tenant'
 
 export const DEMO_TEAM_PIN = '2468'
 
 export type { TeamRole } from '../data/roles'
-export type CameraGoal = 'overview' | 'front' | 'floor' | 'drive'
+export type CameraGoal = 'overview' | 'front' | 'floor' | 'unit' | 'spot' | 'drive'
 export type StageView = '3d' | '2d' | 'tour'
 export type CrmTab = 'pipeline' | 'activity' | 'site' | 'connections' | 'executive'
 
@@ -99,7 +100,13 @@ interface ProjectState {
   leadTarget: LeadTarget | null
   cameraGoal: CameraGoal
   cameraNonce: number
-  /** X-ray: hide the outer envelope and read the unit plates inside. */
+  /**
+   * World point of the last tap, for the zoom-to-unit ('unit') and
+   * zoom-to-spot ('spot') camera goals. The view direction is kept from the
+   * camera's current position, so a tap from the side zooms in from that side.
+   */
+  cameraFocus: { x: number; y: number; z: number; distance: number } | null
+  /** X-ray: 3D line drawing of the plates with the available units lit. */
   xray: XrayMode
   reveal: RevealState | null
   availabilityOpen: boolean
@@ -114,6 +121,10 @@ interface ProjectState {
   clearFloor: () => void
   focusFloor: (floorId: string) => void
   selectUnit: (unitId: string | null) => void
+  /** Select a unit and ease the camera onto its bay, keeping the current view direction. */
+  zoomToUnit: (unitId: string) => void
+  /** Select a floor and ease the camera onto the point tapped on it, keeping the current view direction. */
+  zoomToSpot: (floorId: string, point: { x: number; y: number; z: number }, distance?: number) => void
   setHoveredFloor: (floorId: string | null) => void
   focusFront: () => void
   resetView: () => void
@@ -249,6 +260,7 @@ export const useProjectStore = create<ProjectState>()(
       leadTarget: null,
       cameraGoal: 'overview',
       cameraNonce: 0,
+      cameraFocus: null,
       xray: 'off',
       reveal: null,
       availabilityOpen: false,
@@ -262,32 +274,82 @@ export const useProjectStore = create<ProjectState>()(
           selectedFloorId: floorId,
           selectedUnitId: null,
           cameraGoal: 'floor',
+          cameraFocus: null,
           cameraNonce: get().cameraNonce + 1,
         }),
 
-      clearFloor: () =>
+      clearFloor: () => {
+        const state = get()
+        // In X-ray the visitor is orbiting a line drawing; closing a floor card
+        // must not pull the camera back to the overview pose. With the nonce
+        // unchanged the rig sees the same goal and leaves the camera alone.
+        if (state.xray !== 'off') {
+          set({ selectedFloorId: null, selectedUnitId: null, reveal: null })
+          return
+        }
         set({
           selectedFloorId: null,
           selectedUnitId: null,
           cameraGoal: 'overview',
-          cameraNonce: get().cameraNonce + 1,
+          cameraFocus: null,
+          cameraNonce: state.cameraNonce + 1,
           reveal: null,
-        }),
+        })
+      },
 
       focusFloor: (floorId) =>
         set({
           selectedFloorId: floorId,
           cameraGoal: 'floor',
+          cameraFocus: null,
           cameraNonce: get().cameraNonce + 1,
         }),
 
       selectUnit: (unitId) => set({ selectedUnitId: unitId }),
+
+      zoomToUnit: (unitId) => {
+        const state = get()
+        const target = unitWorldCenter(unitId, state.units)
+        if (!target) return
+        // Frame the bay from a couple of car lengths out: close enough that the
+        // tapped shop fills a third of the view, far enough to keep its
+        // neighbours and the floor line in frame for context.
+        const distance = Math.max(15, Math.min(26, target.width * 1.6 + 12))
+        set({
+          selectedFloorId: target.floorId,
+          selectedUnitId: unitId,
+          cameraGoal: 'unit',
+          cameraFocus: { x: target.x, y: target.y, z: target.z, distance },
+          cameraNonce: state.cameraNonce + 1,
+        })
+      },
+
+      zoomToSpot: (floorId, point, distance = 44) => {
+        const state = get()
+        const item = stackItemFor(floorId)
+        if (!item) return
+        // Keep the tapped point inside the plate so a stray edge hit cannot
+        // send the orbit target off into the street.
+        set({
+          selectedFloorId: floorId,
+          selectedUnitId: null,
+          cameraGoal: 'spot',
+          cameraFocus: {
+            x: Math.max(-HALF_W, Math.min(HALF_W, point.x)),
+            y: Math.max(item.y, Math.min(item.y + item.h, point.y)),
+            z: Math.max(-HALF_D, Math.min(HALF_D, point.z)),
+            distance,
+          },
+          cameraNonce: state.cameraNonce + 1,
+        })
+      },
 
       setHoveredFloor: (floorId) => set({ hoveredFloorId: floorId }),
 
       focusFront: () =>
         set({
           cameraGoal: 'front',
+          cameraFocus: null,
           cameraNonce: get().cameraNonce + 1,
         }),
 
@@ -296,6 +358,7 @@ export const useProjectStore = create<ProjectState>()(
           selectedFloorId: null,
           selectedUnitId: null,
           cameraGoal: 'overview',
+          cameraFocus: null,
           cameraNonce: get().cameraNonce + 1,
           reveal: null,
           xray: 'off',
@@ -347,6 +410,7 @@ export const useProjectStore = create<ProjectState>()(
           selectedFloorId: first,
           selectedUnitId: null,
           cameraGoal: 'floor',
+          cameraFocus: null,
           cameraNonce: state.cameraNonce + 1,
           revealOpen: true,
         })
@@ -357,6 +421,7 @@ export const useProjectStore = create<ProjectState>()(
           reveal: null,
           xray: 'off',
           cameraGoal: 'overview',
+          cameraFocus: null,
           cameraNonce: state.cameraNonce + 1,
         })),
 
@@ -365,6 +430,8 @@ export const useProjectStore = create<ProjectState>()(
           availabilityOpen: true,
           stageView: '3d',
           driveMode: false,
+          driveLevelId: null,
+          driveError: null,
           revealOpen: true,
           reveal: state.reveal ?? {
             floorIds: FLOORS.filter((floor) => floor.zone === 'shop' && floor.unitIds.length > 0).map((floor) => floor.id),
@@ -383,6 +450,7 @@ export const useProjectStore = create<ProjectState>()(
           reveal: null,
           xray: 'off',
           cameraGoal: 'overview',
+          cameraFocus: null,
           cameraNonce: state.cameraNonce + 1,
         })),
 
@@ -401,6 +469,7 @@ export const useProjectStore = create<ProjectState>()(
           selectedFloorId: null,
           selectedUnitId: null,
           cameraGoal: 'drive',
+          cameraFocus: null,
           cameraNonce: state.cameraNonce + 1,
         })
         emitNexoraEvent('drive.started', {})
@@ -409,11 +478,18 @@ export const useProjectStore = create<ProjectState>()(
       stopDrive: () => {
         const state = get()
         if (!state.driveMode) return
+        // If the driver inspected a floor or shop from the car, leave the
+        // camera goal on that selection: the orbit camera then glides straight
+        // to what they were reading. Otherwise it returns to the overview.
+        const inspecting =
+          Boolean(state.selectedFloorId) &&
+          (state.cameraGoal === 'unit' || state.cameraGoal === 'spot' || state.cameraGoal === 'floor')
         set({
           driveMode: false,
           driveLevelId: null,
           driveError: null,
-          cameraGoal: 'overview',
+          cameraGoal: inspecting ? state.cameraGoal : 'overview',
+          cameraFocus: inspecting ? state.cameraFocus : null,
           cameraNonce: state.cameraNonce + 1,
         })
         emitNexoraEvent('drive.stopped', {})
@@ -472,6 +548,7 @@ export const useProjectStore = create<ProjectState>()(
               selectedFloorId: link.floorId,
               selectedUnitId: null,
               cameraGoal: 'floor',
+              cameraFocus: null,
               cameraNonce: state.cameraNonce + 1,
             }
           }
@@ -480,6 +557,7 @@ export const useProjectStore = create<ProjectState>()(
               selectedFloorId: null,
               selectedUnitId: null,
               cameraGoal: link.cameraGoal,
+              cameraFocus: null,
               cameraNonce: state.cameraNonce + 1,
             }
           }

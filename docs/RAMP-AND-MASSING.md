@@ -109,6 +109,32 @@ On the decks the same idea applies to the drive aisle: `clampToDeck` keeps the c
 
 `DriveHud.tsx` and `lib/drive.ts` label the controls **Ramp up** / **Ramp down** (keys `E` / `Q`) and quote `LAPS_TO_FIRST` and the grade. Nothing in the UI calls it a lift or a spiral any more.
 
+### Inspecting the shops from the car
+
+The ramp deliberately lands only on the parking decks, L08–L17. L02–L07 are shop plates with a designed bay in every inch of the 256′ frontage; opening a `RAMP_DOOR` there would either delete a sanctioned shop bay or put the car on the outside of a glazed shopfront with nowhere to drive. So the walkthrough separates *driving* from *inspecting*:
+
+- the tower stays clickable while you are in the car — in solid view as well as in X-ray. Clicking a floor rim or a shop bay opens the same right rail as orbit mode (floor plan, unit cards, status, price, enquiry) with the public/team masking unchanged; clicking a unit frames it for when you leave the car;
+- before anything is selected, the right rail in drive mode is a **floor picker**: the seven shop floors L01–L07 and the six residence floors L18–L23, each with its live available count (and “on request” for statuses the public view may not publish). Picking one opens that floor's plan and units; the car camera stays exactly where it is because the vehicle owns the camera while `driveMode` is on;
+- picking a parking deck (or pressing the deck chip in the HUD) opens the deck card, which states that the level is parking only and repeats the shop-floor picker — the answer to “where are the shops?” while sitting on L12;
+- leaving drive mode with a floor or unit still open hands the camera to the orbit rig on that selection (tap-to-zoom from the car's last side), rather than resetting to the overview. Leaving with nothing selected returns to the overview as before.
+
+## X-ray: the 3D line drawing
+
+The **X-ray** button in the stage toolbar switches the tower from solid plates to a true 3D line model — the “black-and-white layout” a buyer expects when asking what is on each floor and which shops are still available. It is not a texture or a flat overlay: every level is rebuilt from `src/lib/towerLayout.ts` in `src/three/Xray.tsx`.
+
+| Element | Drawn as |
+| --- | --- |
+| Slab | Ivory outline for all four edges, with a dark translucent wash so depth reads without hiding the floor below |
+| Shop / residence bays | Wire boxes on the real 94′ × 256′ plate (same `layoutBays` arithmetic as the solid tower): **gold** outline + warm translucent fill for available, pale steel for reserved, dim blue-grey for sold |
+| Hidden status (public view) | Neutral grey box and “on request” count only — never a colour that would reveal the unpublished status; team mode sees the real status colours |
+| Parking decks | Column grid lines, edge beam and deck slab; no opaque louvres or cars |
+| Roof | Parapet outline and helipad ring in gold |
+| Floors outside the spotlight | Faint ghost wire silhouette (when X-ray is filtered to shops, residences, parking or a stock reveal) |
+
+Each saleable level carries a clickable tag on the boulevard face reading `L02 · 4 of 11 shops available · N on request` (wording follows the floor's zone), computed with `floorAvailability` — the same function behind the stock board, the floor picker and Nexora's stock answers, so the number in the tag always equals the number in the list. In orbit mode the street, traffic, sky, ramp and contact shadows drop away and the background becomes a near-black blueprint with a faint ground grid, so nothing competes with the lines. In drive mode the street stays and only the tower becomes lines, so you can drive with X-ray on.
+
+**Tap-to-zoom from any side.** Turning X-ray on or off never moves the camera: the orbit stays exactly where it was, including a side or rear angle. Clicking a unit or a level in the line model calls `zoomToUnit` / `zoomToSpot` in `useProjectStore`. The camera rig reads the direction from the current camera to the orbit target and keeps it, then eases the target to the tapped bay (or the tapped point on the slab) and closes to ~15–26 m for a unit or ~44 m for a spot. OrbitControls is re-enabled around the tapped target, so the next drag orbits *that* bay — a tap from the side zooms in from that side, not from a fixed front pose. The same action runs when a unit card in the right rail or a hotspot in the 2D sheet is clicked. In X-ray, closing the floor card (`clearFloor`) leaves the camera where it is instead of pulling back to the overview.
+
 ## Massing: 2D sheets and a 3D illustration
 
 The explorer describes the building two ways, on purpose:
@@ -143,3 +169,4 @@ Where it appears:
 - The ramp is not on sanction. It is placed where the drawings dimension a ramp, and flagged as such in the code.
 - Grade, lane widths and hairpin radius are a plausible design, not a measured one.
 - The illustration is a massing diagram. It is not a photoreal visualisation and is labelled as drawn from the sanctioned set, not as the developer's render.
+- The X-ray bay boxes are laid out from the transcribed sheet labels and dimensions (`layoutBays`), not from a CAD/BIM export; they agree with the solid tower and the right rail, but a survey drawing may differ by a few centimetres at party walls.

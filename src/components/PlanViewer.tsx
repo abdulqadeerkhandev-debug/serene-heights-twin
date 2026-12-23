@@ -22,6 +22,7 @@ export function PlanViewer({ floorId, compact = false, onClose }: PlanViewerProp
   const teamMode = useProjectStore((state) => state.teamMode)
   const selectedUnitId = useProjectStore((state) => state.selectedUnitId)
   const selectUnit = useProjectStore((state) => state.selectUnit)
+  const zoomToUnit = useProjectStore((state) => state.zoomToUnit)
   const selectFloor = useProjectStore((state) => state.selectFloor)
   const openLead = useProjectStore((state) => state.openLead)
 
@@ -152,7 +153,7 @@ export function PlanViewer({ floorId, compact = false, onClose }: PlanViewerProp
               active={unit.id === selectedUnitId}
               teamMode={teamMode}
               showLabel={labelsVisible}
-              onSelect={() => selectUnit(unit.id)}
+              onSelect={() => zoomToUnit(unit.id)}
             />
           ))}
         </div>
