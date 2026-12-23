@@ -8,6 +8,7 @@ Three things in the gallery have to agree about where the building sits and how 
 | Ramp layout (no three.js) | `src/lib/rampLayout.ts` |
 | Ramp drive curve | `src/lib/ramp.ts` (adds the Catmull-Rom curve) |
 | Ramp geometry | `src/three/Ramp.tsx` |
+| Street-level ground the car may use (no three.js) | `src/lib/driveGround.ts` |
 | Car physics + HUD prompts | `src/three/Vehicle.tsx` |
 | Massing illustration | `src/components/MassingIllustration.tsx` |
 
@@ -73,10 +74,35 @@ The lane separation also bounds the head size: the 8 m strip carries two 3.4 m l
 
 `climbPath()` in `src/lib/ramp.ts` samples that same loop into the Catmull-Rom curve the car follows, so the car is always on the surface you can see.
 
+### Driving in at street level
+
+The walkthrough starts on the near service road west of the plot, facing east, so the building is on the driver's left. The route is the film's: **east along the near service road → left through the 46′ kerb cut → under the canopy, between the bronze columns → left again and west along the forecourt → onto the ramp apron in the west strip**, where `E` starts the climb. Coming out is the reverse: east along the forecourt, out through the kerb cut, then left onto the eastbound service lane.
+
+Where the car may be is a union of four overlapping rectangles in `src/lib/driveGround.ts` (rectangles are the car **centre**):
+
+| Rectangle | x (m) | z (m) | Why |
+| --- | --- | --- | --- |
+| Road | −150 … 150 | 24.7 … 30.9 | Near service lane, inset 0.5 m from its paving |
+| Gate | −6.05 … 6.05 | 22.38 … 25.3 | 46′ kerb cut, less half a car width |
+| Forecourt | −46.05 … 19.0 | 17.5 … 22.88 | North limit is the kerb face less a half-width; south limit stops the bonnet at the entrance portal; west limit is the plot boundary |
+| Apron | −46.0 … −40.0 | 12.8 … 22.88 | West service strip in front of the ramp portal — where `E` is accepted |
+
+`clampGround(prev, next)` resolves each physics step in two parts:
+
+1. **Furniture is solid.** The car is two circles (r 1.02 m at ±1.12 m along its axis). They are pushed out of the canopy columns, the kerb-edge bollards, the frontage date palms, the courtyard trees and the landscape planters, then out of the near kerb stones, which are two boxes split at the kerb cut. Up to six push → clamp passes are tried; an unresolved pinch (furniture against the kerb) holds the car where it was instead of letting it tunnel.
+2. **Never hop the kerb.** A position that ends up outside the union is pulled back into one of the rectangles the car was *already in* on the previous step, never into whichever rectangle is nearest. The old clamp chose the nearest of forecourt/apron, but its `inDriveway` test already counted the near service road from x −46.5 to 19 as forecourt — so a car driving east at the start was clamped to the forecourt rectangle the moment it reached x = −46.5 (thrown from the road to the kerb inside the forecourt) instead of being kept on the road by the kerb and the 46′ cut. That was the "stuck before entering" bug: the car was thrown onto the forecourt edge long before the entrance, along the kerb, and could never line up with the kerb cut.
+
+The return value also carries `hit`. On a hit, `scrubSpeed` scales the speed by the fraction of the intended move the clamp removed (`1 − lost·6·dt`, floored at 0.2 per frame): a kerb met at a shallow angle only loses its sideways component, so the car keeps rolling and slides along it, while a head-on hit loses almost everything and the car stops. (A flat ×0.7 per contacting frame stopped a car that merely brushed the kerb — at 60 fps that reads as being stuck.)
+
+On the decks the same idea applies to the drive aisle: `clampToDeck` keeps the car in the 7.2 m aisle between the parked rows and the bay where the ramp lands.
+
+`climbPath()` starts with a lead-in on the apron: across to the portal line at `PORTAL.x`, then onto the loop at the height the car is leaving from. A descent ends on the forecourt at (−38.6, 18.0), which is inside the forecourt rectangle, so the car is on legal ground the moment the run ends.
+
 ### In the 3D model
 
 - `src/three/Ramp.tsx` sweeps one ribbon loop (`sweepRibbon` / `sweepWall`) with lane surface, yellow edge lines, outer and inner parapets, a bronze handrail, one warm marker per deck, the portal frame at grade and a join line.
-- `src/three/Vehicle.tsx` has two phases — `idle` and `climbing` — with a `CLIMB_RISE_RATE` of 4.2 m/s, deck-bay detection at `DECK_LANDING`, and a forecourt/apron clamp so the car cannot drive off the kerb or through a planter.
+- `src/three/Vehicle.tsx` has two phases — `idle` and `climbing` — with a `CLIMB_RISE_RATE` of 4.2 m/s and deck-bay detection at `DECK_LANDING`. At street level every step goes through `clampGround`; prompts are written per zone (road, gate, forecourt, apron, deck) and rewritten whenever the car enters a new one.
+- `src/lib/street.ts` is the shared source for the kerb cut, canopy columns, bollards, frontage palms, planters and courtyard trees, so `Scene.tsx` draws exactly the furniture `driveGround.ts` treats as solid.
 - `src/three/Tower.tsx` cuts a `RAMP_DOOR` (z 5.6 … 10.6) in the west end wall on the parking decks, with bronze jambs and head; the east end keeps its louvre screen.
 
 ### In the HUD

@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { DECK_LANDING, LAP, PORTAL, RAMP, RAMP_BASE_Y, loopPointAt, rampYAt, sAtHeight } from './rampLayout'
+import { DECK_LANDING, LAP, PORTAL, RAMP_BASE_Y, loopPointAt, rampYAt, sAtHeight } from './rampLayout'
 
 export * from './rampLayout'
 
@@ -31,14 +31,23 @@ export function climbPath(
   const sTo = Math.max(0, sAtHeight(toY))
   const ground = fromY < 1
 
+  // Where the path swings across the portal to leave the ramp and head into
+  // the west-wall door. It sits on lane B just north of the door's centre line,
+  // so the car crosses the wall at the middle of the opening (the door spans
+  // z 5.6 … 10.6; the portal itself is at its north jamb, z 10.5).
+  const doorX = PORTAL.x + 0.3
+  const doorZ = DECK_LANDING.z + 0.25
+
   if (ground) {
-    // Lead-in across the apron, in through the portal at grade.
-    points.push(new THREE.Vector3(start.x, RAMP_BASE_Y, Math.max(start.z, RAMP.zFront + 3.2)))
-    points.push(new THREE.Vector3(PORTAL.x, RAMP_BASE_Y, Math.max(start.z, RAMP.zFront + 3.2)))
+    // Lead-in across the apron on lane B, the lane the portal opens from.
+    // The apron is flat all the way up to the forecourt, so the car simply
+    // swings onto the lane line and rolls south into the portal.
+    points.push(new THREE.Vector3(start.x, RAMP_BASE_Y, start.z))
+    points.push(new THREE.Vector3(PORTAL.x, RAMP_BASE_Y, start.z))
   } else {
-    // Out of the deck's landing bay, back onto the loop.
+    // Out of the landing bay, through the door, onto the portal.
     points.push(new THREE.Vector3(start.x, fromY, start.z))
-    points.push(new THREE.Vector3(DECK_LANDING.x + 1.6, fromY, RAMP.zFront))
+    points.push(new THREE.Vector3(doorX, fromY, doorZ))
   }
 
   const span = Math.abs(sTo - sFrom)
@@ -52,11 +61,13 @@ export function climbPath(
 
   if (toY < 1) {
     // Out of the portal, back onto the forecourt apron.
-    points.push(new THREE.Vector3(PORTAL.x, RAMP_BASE_Y, RAMP.zFront + 3.8))
-    points.push(new THREE.Vector3(PORTAL.x + 2.8, RAMP_BASE_Y, RAMP.zFront + 7.0))
+    points.push(new THREE.Vector3(PORTAL.x, RAMP_BASE_Y, DECK_LANDING.z + 5.6))
+    points.push(new THREE.Vector3(PORTAL.x + 2.6, RAMP_BASE_Y, DECK_LANDING.z + 10.0))
   } else {
-    // East onto the deck's drive aisle.
-    points.push(new THREE.Vector3(DECK_LANDING.x + 2.2, toY, DECK_LANDING.z - 0.4))
+    // Off the portal, through the door's centre line, and stop in the landing
+    // bay facing east along the deck's drive aisle.
+    points.push(new THREE.Vector3(doorX, toY, doorZ))
+    points.push(new THREE.Vector3(DECK_LANDING.x - 4.4, toY, DECK_LANDING.z + 0.3))
     points.push(new THREE.Vector3(DECK_LANDING.x - 1.2, toY, DECK_LANDING.z))
   }
 

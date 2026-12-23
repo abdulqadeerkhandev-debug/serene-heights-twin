@@ -200,10 +200,20 @@ export function loopPointAt(s: number): { x: number; z: number; dx: number; dz: 
   }
 }
 
-/** True when the car is on the forecourt apron at the portal, ready to climb. */
-export function inRampApron(x: number, z: number): boolean {
-  return x > RAMP.laneA - 1.0 && x < RAMP.laneB + 2.6 && z > RAMP.zFront - 0.6 && z < 23.0
-}
+/**
+ * The flat apron in front of the portal where the car joins the ramp.
+ *
+ * `x0 … x1` is the drivable part of the 8 m west strip: it stops at lane B's
+ * inner edge less a car half-width, so a car centred there cannot clip the
+ * building's west wall (x = −39.0). `z0` clears the front hairpin's sweep
+ * (`zFront + headRadius` = 12.55 m). It runs north into the forecourt; the
+ * kerb-side limit lives with the rest of the ground rules in `driveGround.ts`.
+ */
+export const RAMP_APRON = {
+  x0: RAMP.laneA - 0.7,
+  x1: RAMP.laneB + RAMP.laneHalf - 0.5,
+  z0: RAMP.zFront + RAMP.headRadius + 0.25,
+} as const
 
 /** True when the point is over the ramp strip at all. */
 export function onRamp(x: number, z: number): boolean {

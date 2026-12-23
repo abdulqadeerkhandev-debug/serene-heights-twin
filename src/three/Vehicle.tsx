@@ -2,44 +2,45 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import { RoundedBox } from '@react-three/drei'
 import * as THREE from 'three'
-import { driveInput, setDriveCommandHandler, setDriveHud, type DriveCommand } from '../lib/drive'
+import { driveInput, resetDriveHud, setDriveCommandHandler, setDriveHud, type DriveCommand } from '../lib/drive'
 import { useProjectStore } from '../store/useProjectStore'
 import { FLOORS } from '../data/project'
-import { ENTRANCE, LANES, NEAR_SERVICE, TOWER_HALF_DEPTH } from '../lib/street'
+import {
+  clampGround,
+  DRIVE_START,
+  inApron,
+  inCourt,
+  inEntrance,
+} from '../lib/driveGround'
 import {
   DECK_LANDING,
   LAPS_TO_FIRST,
-  RAMP,
   RAMP_BASE_Y,
   RAMP_GRADE,
   climbPath,
   deckTopY,
-  inRampApron,
 } from '../lib/ramp'
 
 /**
  * Vehicle walkthrough.
  *
- * The visitor drives a car along the near service road in front of the site,
- * turns through the 46′ kerb cut, and rolls across the forecourt to the ramp
- * at the west end. Pressing E drives the car up the switchback into the
- * parking stack — one run from the forecourt to L08, then deck by deck to
- * L17 — and Q brings it back down. The climb samples the same loop the ramp
- * geometry is swept from, so the car is always on the surface you can see.
+ * The visitor drives a car east along the near service road in front of the
+ * site (the building is on the left), turns left through the 46′ kerb cut,
+ * passes under the canopy between the bronze columns, and rolls west across
+ * the forecourt to the ramp apron in the west strip. Pressing E drives the car
+ * up the switchback into the parking stack — one run from the forecourt to
+ * L08, then deck by deck to L17 — and Q brings it back down. The climb samples
+ * the same loop the ramp geometry is swept from, so the car is always on the
+ * surface you can see.
  *
  * Physics is a small kinematic bicycle model — enough for believable steering
- * and braking without a physics engine.
+ * and braking without a physics engine. Where the car may be at street level
+ * (road, kerb cut, forecourt, apron) and what stops it (kerb stones, canopy
+ * columns, bollards, palms, the west planter) lives in `lib/driveGround.ts`.
  *
  * Heading convention: `heading = 0` faces +z, `rotation.y = heading`, and
  * increasing heading turns left. Forward is (sin h, 0, cos h).
  */
-
-/* Site constants, all taken from the shared street section in `lib/street.ts` */
-const ROAD_Z = LANES.nearServiceOuter
-const ROAD_LOW = NEAR_SERVICE.from + 0.5
-const ROAD_HIGH = NEAR_SERVICE.to - 0.5
-/** The 46′ entrance from the film: the kerb cut the car turns through. */
-const DRIVEWAY_HALF = ENTRANCE.halfWidth - 0.6
 
 /** Parking-deck drive aisle: mid-depth of the open frontage, clear of the parked rows. */
 const DECK_AISLE_Z = 8.4
@@ -82,7 +83,10 @@ interface DriveState {
   camPos: THREE.Vector3
   camLook: THREE.Vector3
   prompt: string | null
+  /** While `performance.now() < promptUntil` the prompt is a transient message. */
   promptUntil: number
+  /** Which zone the contextual prompt was written for, so it is rewritten on change. */
+  promptKey: string | null
   lastHudAt: number
 }
 
@@ -110,17 +114,13 @@ export function levelLabel(levelId: string | null): string {
 
 /**
  * Left-hand traffic: the near service road runs +x, so the car starts to the
- * west and drives east past the frontage. The ramp is behind it at the west
- * end of the forecourt, in the west service strip.
+ * west and drives east past the frontage — the building is on its left. The
+ * ramp is in the west service strip, at the far end of the forecourt.
  */
-const START = { x: -78, z: ROAD_Z, heading: Math.PI / 2 }
-/** Forecourt driving envelope, between the slab face and the kerb. */
-const FORECOURT_Z_MIN = TOWER_HALF_DEPTH + 1.2
-const FORECOURT_Z_MAX = 23.6
-/** The forecourt's western limit: the ramp strip starts here. */
-const FORECOURT_X_MIN = RAMP.laneB + RAMP.laneHalf + 0.3
-/** East limit of the forecourt, inside the kerb. */
-const FORECOURT_X_MAX = ENTRANCE.halfWidth + 12
+const START = DRIVE_START
+
+const INITIAL_PROMPT =
+  'Service road · the 46′ entrance is ahead on your left — turn in, follow the forecourt west, and press E on the ramp apron.'
 
 /** Shortest signed angle from `a` to `b`. */
 function angleDelta(a: number, b: number): number {
@@ -130,22 +130,6 @@ function angleDelta(a: number, b: number): number {
   return diff
 }
 
-/** True when the car is on the west service strip's ramp apron. */
-function inApron(x: number, z: number): boolean {
-  return x > RAMP.laneA - 1.2 && x < FORECOURT_X_MIN + 0.6 && z > RAMP.zFront - 0.4 && z < 23.6
-}
-
-/** True while the car is on the forecourt or the ramp apron. */
-function inDriveway(x: number, z: number): boolean {
-  if (z < RAMP.zFront - 0.4 || z > ROAD_HIGH + 0.4) return false
-  return x > RAMP.laneA - 1.2 && x < FORECOURT_X_MAX
-}
-
-/** True while the car is within the kerb cut in the near service road's pavement edge. */
-function inKerbCut(x: number, z: number): boolean {
-  return Math.abs(x) < DRIVEWAY_HALF && z <= NEAR_SERVICE.from + 1.6
-}
-
 /** True when the car is on a deck and in the bay where the ramp meets it. */
 function atDeckBay(s: DriveState): boolean {
   return Boolean(s.levelId) && s.x < DECK_BAY_X && Math.abs(s.z - DECK_AISLE_Z) < DECK_AISLE_HALF + 0.4
@@ -153,68 +137,99 @@ function atDeckBay(s: DriveState): boolean {
 
 /** True when the car is at the foot of the ramp, ready to climb. */
 function inLiftBay(s: DriveState): boolean {
-  return !s.levelId && inRampApron(s.x, s.z)
+  return !s.levelId && inApron(s.x, s.z)
 }
-
 
 /**
- * Keep the car inside the drivable region it is in. The forecourt and the
- * apron are separate rectangles that overlap a little at the corner, so the
- * clamp is a union: a position inside either is kept, and only a position
- * outside both is pulled back to the nearest one.
+ * Speed retained after the clamp took part of the intended move away.
+ *
+ * A kerb met at a shallow angle only takes the sideways component, so the car
+ * keeps rolling and slides along it; a head-on hit takes almost everything and
+ * the car stops. (Scaling the speed by a constant on every contacting frame is
+ * frame-rate dependent and, at 60 fps, stops a car that merely brushes a kerb —
+ * which reads as being stuck.)
  */
-function clampToForecourt(s: DriveState) {
-  const onApron = inApron(s.x, s.z)
-  const onCourt = s.z <= FORECOURT_Z_MAX && s.z >= FORECOURT_Z_MIN && s.x >= FORECOURT_X_MIN && s.x <= FORECOURT_X_MAX
-  if (onApron && !onCourt) {
-    s.x = Math.max(RAMP.laneA - 1.0, Math.min(FORECOURT_X_MIN + 0.5, s.x))
-    s.z = Math.max(RAMP.zFront - 0.2, Math.min(23.4, s.z))
-    return
-  }
-  if (onCourt && !onApron) {
-    s.x = Math.max(FORECOURT_X_MIN, Math.min(FORECOURT_X_MAX, s.x))
-    s.z = Math.max(FORECOURT_Z_MIN, Math.min(FORECOURT_Z_MAX, s.z))
-    return
-  }
-  if (onApron && onCourt) return
-  // Neither: the nearest of the two.
-  const dApron = Math.hypot(s.x - (FORECOURT_X_MIN - 2), s.z - (RAMP.zFront + 1.5))
-  const dCourt = Math.hypot(s.x - FORECOURT_X_MIN, s.z - FORECOURT_Z_MIN)
-  if (dApron < dCourt) {
-    s.x = Math.max(RAMP.laneA - 1.0, Math.min(FORECOURT_X_MIN + 0.5, s.x))
-    s.z = Math.max(RAMP.zFront - 0.2, Math.min(23.4, s.z))
-  } else {
-    s.x = Math.max(FORECOURT_X_MIN, Math.min(FORECOURT_X_MAX, s.x))
-    s.z = Math.max(FORECOURT_Z_MIN, Math.min(FORECOURT_Z_MAX, s.z))
-  }
+function scrubSpeed(speed: number, intended: number, actual: number, dt: number): number {
+  if (intended < 1e-6) return speed
+  const lost = Math.max(0, 1 - actual / intended)
+  if (lost <= 0) return speed
+  return speed * Math.max(0.2, 1 - lost * 6 * dt)
 }
 
-/** Keep the car on the drivable surface for wherever it currently is. */
-function clampToSurface(s: DriveState): boolean {
-  const beforeX = s.x
-  const beforeZ = s.z
+/** Keep the car inside the deck's drive aisle. Returns true when it was moved. */
+function clampToDeck(s: DriveState): boolean {
+  const x = Math.max(DECK_X_MIN, Math.min(DECK_X_MAX, s.x))
+  const z = Math.max(DECK_AISLE_Z - DECK_AISLE_HALF, Math.min(DECK_AISLE_Z + DECK_AISLE_HALF, s.z))
+  const hit = Math.abs(x - s.x) > 0.0005 || Math.abs(z - s.z) > 0.0005
+  s.x = x
+  s.z = z
+  s.y = deckTop(s.levelId)
+  return hit
+}
 
-  if (!s.levelId) {
-    if (inKerbCut(s.x, s.z) && !inDriveway(s.x, s.z)) {
-      s.x = Math.max(-DRIVEWAY_HALF + 0.15, Math.min(DRIVEWAY_HALF - 0.15, s.x))
-      s.z = Math.max(NEAR_SERVICE.from - 0.6, Math.min(NEAR_SERVICE.from + 2.4, s.z))
-    } else if (inApron(s.x, s.z) || inDriveway(s.x, s.z)) {
-      clampToForecourt(s)
-    } else {
-      // The near service road is the drivable lane; the carriageways beyond the
-      // verge carry the through traffic and are not part of this walkthrough.
-      s.x = Math.max(-150, Math.min(150, s.x))
-      s.z = Math.max(ROAD_LOW, Math.min(ROAD_HIGH, s.z))
+/**
+ * The zone the car is in, as a short key. The contextual prompt is rewritten
+ * whenever this key changes, so it always describes where the car actually is.
+ */
+function promptZone(s: DriveState): string {
+  if (s.levelId) return atDeckBay(s) ? `bay:${s.levelId}` : `deck:${s.levelId}`
+  // The apron overlaps the west end of the forecourt, so the forecourt is
+  // tested first: "at the ramp apron" is for the strip in front of the portal.
+  if (inCourt(s.x, s.z)) return s.x > 9 ? 'court:east' : 'court:west'
+  if (inApron(s.x, s.z)) return 'apron'
+  if (inEntrance(s.x, s.z)) return Math.cos(s.heading) < 0.2 ? 'gate:in' : 'gate:out'
+  const east = Math.sin(s.heading) >= 0
+  if (s.x < -24) return east ? 'road:approach-west' : 'road:west-facing-west'
+  if (s.x > 24) return east ? 'road:past-entrance' : 'road:approach-east'
+  return east ? 'road:at-gate-east' : 'road:at-gate-west'
+}
+
+/** What to tell the driver in the zone they are in. */
+function zonePrompt(s: DriveState): string {
+  if (s.levelId) {
+    const up = nextParking(s.levelId, 1)
+    const dn = nextParking(s.levelId, -1)
+    if (atDeckBay(s)) {
+      const upText = up ? `E · climb to ${levelLabel(up)}` : 'L17 is the top deck'
+      const downText = dn ? `Q · descend to ${levelLabel(dn)}` : 'Q · descend to the forecourt'
+      return `At the ramp landing · ${upText}   |   ${downText}`
     }
-    s.y = RAMP_BASE_Y
-  } else {
-    // The aisle runs the length of the deck between the end walls.
-    s.x = Math.max(DECK_X_MIN, Math.min(DECK_X_MAX, s.x))
-    s.z = Math.max(DECK_AISLE_Z - DECK_AISLE_HALF, Math.min(DECK_AISLE_Z + DECK_AISLE_HALF, s.z))
-    s.y = deckTop(s.levelId)
+    return `${levelLabel(s.levelId)} · drive along the deck — the ramp landing is at the west end`
   }
-
-  return Math.abs(beforeX - s.x) > 0.0005 || Math.abs(beforeZ - s.z) > 0.0005
+  if (inCourt(s.x, s.z)) {
+    // A car facing the road is on its way out: point it at the kerb cut
+    // instead of telling it to go back to the ramp.
+    if (Math.cos(s.heading) > 0.5) {
+      return Math.abs(s.x) < 9
+        ? 'Forecourt · straight out through the 46′ entrance, then left onto the eastbound lane'
+        : 'Forecourt · the 46′ entrance is in the middle of the frontage — drive to it to leave'
+    }
+    return s.x > 9
+      ? 'Forecourt · the ramp apron is at the west end — follow the frontage west, stop, then press E'
+      : 'Forecourt · roll onto the ramp apron at the west end, stop, then press E'
+  }
+  if (inApron(s.x, s.z)) {
+    return `At the ramp apron · press E to climb to ${levelLabel(nextParking(null, 1))} — ${LAPS_TO_FIRST} laps, ${RAMP_GRADE.toFixed(1)}% grade`
+  }
+  if (inEntrance(s.x, s.z)) {
+    return Math.cos(s.heading) < 0.2
+      ? 'Under the 46′ entrance canopy · turn left and follow the forecourt west to the ramp apron'
+      : 'Out through the 46′ entrance · turn left for the eastbound service lane'
+  }
+  const east = Math.sin(s.heading) >= 0
+  if (s.x < -24) {
+    return east
+      ? INITIAL_PROMPT
+      : 'Service road · turn around to approach the 46′ entrance from the west'
+  }
+  if (s.x > 24) {
+    return east
+      ? 'Service road · the 46′ entrance is behind you — turn around to come back to it'
+      : 'Service road · the 46′ entrance is ahead on your right'
+  }
+  return east
+    ? 'Turn left through the 46′ entrance, then follow the forecourt west to the ramp'
+    : 'Turn right through the 46′ entrance, then follow the forecourt west to the ramp'
 }
 
 /* ------------------------------------------------------------------ */
@@ -328,8 +343,9 @@ export function VehicleDrive() {
     cameraMode: 'chase',
     camPos: new THREE.Vector3(START.x + 9, 3.6, START.z),
     camLook: new THREE.Vector3(START.x, 1.2, START.z),
-    prompt: 'Drive east along the service road, turn right through the 46′ entrance, then head for the ramp at the west end of the forecourt.',
+    prompt: INITIAL_PROMPT,
     promptUntil: 0,
+    promptKey: null,
     lastHudAt: 0,
   })
 
@@ -350,7 +366,13 @@ export function VehicleDrive() {
       const s = state.current
       s.prompt = message
       s.promptUntil = performance.now() + ms
+      // Let the contextual prompt be rewritten once the message expires.
+      s.promptKey = null
     }
+
+    // A fresh HUD each time drive mode is entered, so nothing from a previous
+    // run (level, speed, a stale prompt) is shown before the first frame.
+    resetDriveHud()
 
     /** Begin a climb or descent: build the curve and hand it to the frame loop. */
     const beginClimb = (targetLevel: string | null, returning: boolean) => {
@@ -374,6 +396,7 @@ export function VehicleDrive() {
           : 'Ramp down to the forecourt…'
         : `Climbing the ramp to ${levelLabel(targetLevel)}…`
       s.promptUntil = performance.now() + 4200
+      s.promptKey = null
     }
 
     const run = (command: DriveCommand) => {
@@ -467,6 +490,7 @@ export function VehicleDrive() {
     window.addEventListener('blur', onBlur)
     return () => {
       setDriveCommandHandler(null)
+      resetDriveHud()
       window.removeEventListener('keydown', onDown)
       window.removeEventListener('keyup', onUp)
       window.removeEventListener('blur', onBlur)
@@ -508,9 +532,10 @@ export function VehicleDrive() {
           s.levelId = null
           s.y = RAMP_BASE_Y
           setDriveLevel(null)
-          s.prompt = 'Back on the forecourt. Drive out through the entrance and out onto the service road.'
+          s.prompt = 'Back on the forecourt · drive east to the 46′ entrance and out onto the service road.'
         }
         s.promptUntil = performance.now() + 4200
+        s.promptKey = null
       }
     } else {
       /* --- Driving --- */
@@ -540,36 +565,41 @@ export function VehicleDrive() {
       if (Math.abs(s.speed) > 0.02) {
         s.heading += (s.speed / WHEELBASE) * Math.tan(s.steer) * dt
       }
-      s.x += Math.sin(s.heading) * s.speed * dt
-      s.z += Math.cos(s.heading) * s.speed * dt
 
-      if (clampToSurface(s)) s.speed *= 0.7
+      // Integrate the move, then resolve it against the ground it is allowed on.
+      // On a deck that is the drive aisle; at street level it is the union of
+      // road, kerb cut, forecourt and ramp apron, with the furniture solid.
+      const fromX = s.x
+      const fromZ = s.z
+      const nextX = s.x + Math.sin(s.heading) * s.speed * dt
+      const nextZ = s.z + Math.cos(s.heading) * s.speed * dt
 
-      /* Contextual prompt */
-      if (performance.now() > s.promptUntil) {
-        const up = nextParking(s.levelId, 1)
-        const dn = nextParking(s.levelId, -1)
-        if (s.levelId) {
-          if (atDeckBay(s)) {
-            const upText = up ? `E · climb to ${levelLabel(up)}` : 'L17 is the top deck'
-            s.prompt = `At the ramp landing · ${upText}   |   ${dn ? `Q · descend to ${levelLabel(dn)}` : 'Q · descend to the forecourt'}`
-          } else {
-            s.prompt = `${levelLabel(s.levelId)} · drive along the deck — the ramp landing is at the west end`
-          }
-        } else if (inLiftBay(s)) {
-          s.prompt = `At the ramp · press E to climb ${LAPS_TO_FIRST === 1 ? 'to' : `to ${levelLabel(nextParking(null, 1))} in ${LAPS_TO_FIRST} laps,`} ${RAMP_GRADE.toFixed(1)}% grade`
-        } else if (inDriveway(s.x, s.z)) {
-          s.prompt = 'Cross the forecourt to the ramp apron at the west end, stop, then press E'
-        } else if (Math.abs(s.x) < 24) {
-          s.prompt = s.x < 0
-            ? 'Turn right through the 46′ entrance ahead, then head west along the forecourt to the ramp'
-            : 'The entrance is behind you on the left — turn back to approach it from the west'
-        } else {
-          s.prompt = s.x < 0
-            ? 'Service road · the entrance is ahead on your right'
-            : 'Service road · turn around to approach the entrance from the west'
+      const intended = Math.hypot(nextX - fromX, nextZ - fromZ)
+
+      if (s.levelId) {
+        s.x = nextX
+        s.z = nextZ
+        if (clampToDeck(s)) {
+          s.speed = scrubSpeed(s.speed, intended, Math.hypot(s.x - fromX, s.z - fromZ), dt)
         }
-        s.promptUntil = Number.POSITIVE_INFINITY
+      } else {
+        const resolved = clampGround({ x: fromX, z: fromZ }, { x: nextX, z: nextZ, heading: s.heading })
+        if (resolved.hit) {
+          s.speed = scrubSpeed(s.speed, intended, Math.hypot(resolved.x - fromX, resolved.z - fromZ), dt)
+        }
+        s.x = resolved.x
+        s.z = resolved.z
+        s.y = RAMP_BASE_Y
+      }
+
+      /* Contextual prompt: rewritten whenever the car enters a new zone */
+      const now = performance.now()
+      if (now > s.promptUntil) {
+        const key = promptZone(s)
+        if (key !== s.promptKey) {
+          s.promptKey = key
+          s.prompt = zonePrompt(s)
+        }
       }
     }
 
@@ -612,7 +642,7 @@ export function VehicleDrive() {
       const atRamp = inLiftBay(s) || atDeckBay(s)
       setDriveHud({
         speed: Math.abs(s.speed) * 3.6,
-        levelId: s.levelId ?? (s.phase === 'climbing' && s.targetLevel && s.y > s.climbDuration ? s.targetLevel : s.levelId),
+        levelId: s.levelId,
         prompt: s.prompt,
         camera: s.cameraMode,
         lifting: s.phase !== 'idle',

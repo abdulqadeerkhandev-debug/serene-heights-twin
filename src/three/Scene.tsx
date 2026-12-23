@@ -10,11 +10,18 @@ import { GulbergContext } from './GulbergContext'
 import { VehicleDrive } from './Vehicle'
 import { CarRamp } from './Ramp'
 import {
+  CANOPY_COLUMNS,
   ENTRANCE,
+  ENTRANCE_BOLLARDS,
+  ENTRANCE_PORTAL_Z,
   FAR_CARRIAGE,
   FAR_SERVICE,
   FAR_VERGE,
   FAR_WALK,
+  FORECOURT_PLANTERS,
+  FORECOURT_TREES,
+  FRONTAGE_PALM_XS,
+  FRONTAGE_PALM_Z,
   LANES,
   MEDIAN,
   NEAR_CARRIAGE,
@@ -497,15 +504,10 @@ function SiteContext() {
   /** Lamps along the near footpath and the median. */
   const nearLamps = [-132, -104, -76, -48, 34, 62, 90, 118]
   const farLamps = [-120, -92, -64, 46, 74, 102]
-  /** Palm line along the plot edge, as in every film frame of the frontage.
-      The west end stops short of x = −39 so the ramp portal and its apron
-      stay clear for the car. */
-  const palms = [-35, -24, -14, 16, 26, 36, 44]
-
   const trees: Array<{ x: number; z: number; s: number }> = [
-    // Inside the plot, flanking the forecourt and the entrance
-    { x: 40, z: 17.0, s: 1.05 },
-    { x: 31, z: 19.4, s: 0.9 },
+    // Inside the plot, flanking the forecourt and the entrance (shared with the
+    // drive walkthrough, which stops the car at them)
+    ...FORECOURT_TREES.map((tree) => ({ x: tree.x, z: tree.z, s: tree.scale })),
     { x: -30, z: -14, s: 0.9 },
     { x: 30, z: -14, s: 0.9 },
     // Near verge between the service road and the carriageway
@@ -690,7 +692,7 @@ function SiteContext() {
       ))}
 
       {/* ── Porte-cochère and the 46′ entrance canopy ─────────────────── */}
-      <mesh position={[0, 1.34, ENTRANCE.canopyFrom - 0.2]}>
+      <mesh position={[0, 1.34, ENTRANCE_PORTAL_Z]}>
         <boxGeometry args={[ENTRANCE.halfWidth * 2 - 4, 2.64, 0.14]} />
         <meshStandardMaterial color="#03080c" roughness={0.35} metalness={0.4} />
       </mesh>
@@ -743,53 +745,50 @@ function SiteContext() {
       </Html>
       <pointLight position={[0, ENTRANCE.canopyY - 0.6, (ENTRANCE.canopyFrom + ENTRANCE.canopyTo) / 2]} intensity={16} distance={14} decay={2} color="#ffd9a0" />
 
-      {/* Bronze columns carrying the canopy */}
-      {[-1, 1].map((side) =>
-        [ENTRANCE.canopyFrom + 1.2, ENTRANCE.canopyTo - 1.2].map((z) => (
-          <group key={`col-${side}-${z}`} position={[side * (ENTRANCE.halfWidth * 0.5 + 1.9), 0, z]}>
-            <mesh position={[0, 0.1, 0]}>
-              <cylinderGeometry args={[0.3, 0.34, 0.2, 12]} />
-              <meshStandardMaterial color="#3d3427" roughness={0.5} metalness={0.5} />
-            </mesh>
-            <mesh position={[0, ENTRANCE.canopyY / 2, 0]}>
-              <cylinderGeometry args={[0.19, 0.22, ENTRANCE.canopyY - 0.3, 12]} />
-              <meshStandardMaterial color="#ab854f" roughness={0.3} metalness={0.78} />
-            </mesh>
-            <mesh position={[0, ENTRANCE.canopyY - 0.24, 0]}>
-              <cylinderGeometry args={[0.28, 0.23, 0.14, 12]} />
-              <meshStandardMaterial color="#8a6a42" roughness={0.35} metalness={0.7} />
-            </mesh>
-          </group>
-        )),
-      )}
+      {/* Bronze columns carrying the canopy (positions shared with the drive rules:
+          the car threads the 8 m lane between them) */}
+      {CANOPY_COLUMNS.map(({ x, z }, index) => (
+        <group key={`col-${index}`} position={[x, 0, z]}>
+          <mesh position={[0, 0.1, 0]}>
+            <cylinderGeometry args={[0.3, 0.34, 0.2, 12]} />
+            <meshStandardMaterial color="#3d3427" roughness={0.5} metalness={0.5} />
+          </mesh>
+          <mesh position={[0, ENTRANCE.canopyY / 2, 0]}>
+            <cylinderGeometry args={[0.19, 0.22, ENTRANCE.canopyY - 0.3, 12]} />
+            <meshStandardMaterial color="#ab854f" roughness={0.3} metalness={0.78} />
+          </mesh>
+          <mesh position={[0, ENTRANCE.canopyY - 0.24, 0]}>
+            <cylinderGeometry args={[0.28, 0.23, 0.14, 12]} />
+            <meshStandardMaterial color="#8a6a42" roughness={0.35} metalness={0.7} />
+          </mesh>
+        </group>
+      ))}
 
       {/* Brass bollards edging the entrance driveway */}
-      {[-1, 1].map((side) =>
-        [TOWER_HALF_DEPTH + 1.4, TOWER_HALF_DEPTH + 4.4, PLOT.front - 2.4, PLOT.front - 0.5].map((z) => (
-          <group key={`bollard-${side}-${z}`} position={[side * (ENTRANCE.halfWidth - 0.55), 0.05, z]}>
-            <mesh position={[0, 0.35, 0]}>
-              <cylinderGeometry args={[0.085, 0.11, 0.7, 10]} />
-              <meshStandardMaterial color="#a9854f" roughness={0.34} metalness={0.75} />
-            </mesh>
-            <mesh position={[0, 0.71, 0]}>
-              <sphereGeometry args={[0.09, 10, 8]} />
-              <meshBasicMaterial color="#f0c983" toneMapped={false} />
-            </mesh>
-          </group>
-        )),
-      )}
+      {ENTRANCE_BOLLARDS.map(({ x, z }, index) => (
+        <group key={`bollard-${index}`} position={[x, 0.05, z]}>
+          <mesh position={[0, 0.35, 0]}>
+            <cylinderGeometry args={[0.085, 0.11, 0.7, 10]} />
+            <meshStandardMaterial color="#a9854f" roughness={0.34} metalness={0.75} />
+          </mesh>
+          <mesh position={[0, 0.71, 0]}>
+            <sphereGeometry args={[0.09, 10, 8]} />
+            <meshBasicMaterial color="#f0c983" toneMapped={false} />
+          </mesh>
+        </group>
+      ))}
 
       {/* Landscaped edges and the palm line along the frontage */}
-      {[-33, 33, 40].map((x) => (
-        <group key={`edge-planter-${x}`} position={[x, 0.05, 21.6]}>
+      {FORECOURT_PLANTERS.map((planter) => (
+        <group key={`edge-planter-${planter.x}`} position={[planter.x, 0.05, planter.z]}>
           <mesh position={[0, 0.3, 0]}>
-            <boxGeometry args={[4.6, 0.6, 1.5]} />
+            <boxGeometry args={[planter.halfWidth * 2, 0.6, planter.halfDepth * 2]} />
             <meshStandardMaterial color="#1b2b24" roughness={0.9} />
           </mesh>
         </group>
       ))}
-      {palms.map((x) => (
-        <Palm key={`palm-${x}`} x={x} z={22.8} scale={x % 8 === 0 ? 1.08 : 0.94} />
+      {FRONTAGE_PALM_XS.map((x) => (
+        <Palm key={`palm-${x}`} x={x} z={FRONTAGE_PALM_Z} scale={x % 8 === 0 ? 1.08 : 0.94} />
       ))}
 
       {/* Entrance and forecourt lighting */}

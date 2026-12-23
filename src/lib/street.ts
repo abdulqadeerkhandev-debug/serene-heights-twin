@@ -85,6 +85,57 @@ export const ENTRANCE = {
 }
 
 /**
+ * The dark entrance portal on the frontage, just proud of the tower face. It is
+ * both the valet drop-off point and the wall a driven car stops in front of:
+ * the public entrance is a doorway, not a drive-through, and the way up is the
+ * ramp at the west end of the forecourt.
+ */
+export const ENTRANCE_PORTAL_Z = ENTRANCE.canopyFrom - 0.2
+
+/* ------------------------------------------------------------------ */
+/* Forecourt furniture                                                  */
+/*                                                                      */
+/* Shared with the drive walkthrough so the car is stopped by the things */
+/* the scene actually draws, instead of driving through them.            */
+/* ------------------------------------------------------------------ */
+
+/** Bronze columns that carry the entrance canopy; the drive lane threads between them. */
+export const CANOPY_COLUMNS: ReadonlyArray<{ x: number; z: number }> = [-1, 1].flatMap((side) => [
+  { x: side * (ENTRANCE.halfWidth * 0.5 + 1.9), z: ENTRANCE.canopyFrom + 1.2 },
+  { x: side * (ENTRANCE.halfWidth * 0.5 + 1.9), z: ENTRANCE.canopyTo - 1.2 },
+])
+
+/**
+ * Brass bollards flanking the entrance driveway: one pair at the kerb cut and
+ * one pair at the porte-cochère. Only the two ends are marked — a row down the
+ * whole 14 m edge would fence the forecourt off from the driveway, because a
+ * car passing the line of a bollard needs more than a metre of clearance.
+ */
+export const ENTRANCE_BOLLARDS: ReadonlyArray<{ x: number; z: number }> = [-1, 1].flatMap((side) =>
+  [TOWER_HALF_DEPTH + 1.4, PLOT.front - 0.5].map((z) => ({
+    x: side * (ENTRANCE.halfWidth - 0.55),
+    z,
+  })),
+)
+
+/** Date palms along the frontage, at `FRONTAGE_PALM_Z`. */
+export const FRONTAGE_PALM_XS = [-35, -24, -14, 16, 26, 36, 44] as const
+
+/** Depth of the frontage palm line, inside the kerb. */
+export const FRONTAGE_PALM_Z = 22.8
+
+/** Landscaped planters on the forecourt: 4.6 m × 1.5 m. */
+export const FORECOURT_PLANTERS: ReadonlyArray<{ x: number; z: number; halfWidth: number; halfDepth: number }> = [
+  -33, 33, 40,
+].map((x) => ({ x, z: 21.6, halfWidth: 2.3, halfDepth: 0.75 }))
+
+/** Courtyard trees inside the plot, in front of the east wing. */
+export const FORECOURT_TREES: ReadonlyArray<{ x: number; z: number; scale: number }> = [
+  { x: 40, z: 17.0, scale: 1.05 },
+  { x: 31, z: 19.4, scale: 0.9 },
+]
+
+/**
  * Grade forecourt band in front of the slab, between tower face and kerb.
  *
  * The switchback car ramp stands at the west end of this band (see
