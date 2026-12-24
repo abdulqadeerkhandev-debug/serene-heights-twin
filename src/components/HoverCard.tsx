@@ -130,7 +130,7 @@ export function HoverCard() {
         <>
           <p className="hover-card__facility">{floorFacilityNote(floor)}</p>
           <div className="hover-card__foot">
-            <span>{floor.status === 'completed' ? 'Completed level' : 'No saleable units listed'}</span>
+            <span>{floor.status === 'completed' ? 'Grey structure complete' : 'No saleable units listed'}</span>
             <MousePointerClick size={11} />
           </div>
         </>

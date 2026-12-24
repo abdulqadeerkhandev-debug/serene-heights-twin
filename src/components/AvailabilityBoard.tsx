@@ -100,7 +100,7 @@ export function AvailabilityBoard() {
       <div className="stock-board__body">
         {zone === 'parking' ? (
           <p className="stock-board__note">
-            The ten parking decks (L08–L17) carry no saleable unit inventory on the sanctioned drawings — bays are
+            The five parking decks (L09–L13) carry no saleable unit inventory on the sanctioned drawings — bays are
             allocated with a purchase. Drive the tower to visit every deck in 3D.
           </p>
         ) : (
@@ -175,7 +175,7 @@ export function AvailabilityBoard() {
         </div>
       </footer>
       <p className="stock-board__caveat">
-        <Building2 size={12} /> Statuses are demo data except Level 01 (handed over). Confirm live stock and prices
+        <Building2 size={12} /> Unit statuses are demo data. Confirm live stock and prices
         with the sales desk before quoting.
       </p>
     </section>

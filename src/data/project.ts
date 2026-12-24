@@ -7,9 +7,10 @@ import { PLAN_LEVELS, type PlanLevel, type PlanZone } from './plans'
  * ── What is official ─────────────────────────────────────────────────────────
  * The building programme and unit inventory come from the supplied sanctioned
  * floor-plan package (`SH Lahore Floor Plan.pdf`, 15 sheets, levels 01–24):
- * 78 shops/showrooms on levels 01–07, ten parking decks on levels 08–17, and
- * 68 residences on levels 18–23 with the roof plant, tanks and 70′ × 70′
- * helipad on level 24. Unit codes, areas and dimensions are transcribed from
+ * 78 shops/showrooms on levels 01–07, an open hall on level 08, five parking
+ * decks on levels 09–13, open halls on levels 14–17, and 68 units shown as
+ * residences on levels 18–23, with the roof plant, tanks and 70′ × 70′ helipad
+ * on level 24. Unit codes, areas and dimensions are transcribed from
  * the drawings, not invented.
  *
  * ── What is demo ─────────────────────────────────────────────────────────────
@@ -81,14 +82,21 @@ export const ZONES: Record<ZoneId, ZoneMeta> = {
     short: 'Levels 01–07',
     color: '#d9b36c',
     blurb:
-      'Seven commercial levels — 78 sanctioned shops and showrooms from 464 to 4,772 sq ft, with driveway access, glass bridges and a boulevard lobby on Level 01.',
+      'Seven commercial levels — 78 sanctioned shops and showrooms from 464 to 4,772 sq ft, with a drive-in ground floor on Level 02, glass bridges and the lower ground on Level 01.',
   },
   parking: {
     label: 'Parking decks',
-    short: 'Levels 08–17',
+    short: 'Levels 09–13',
     color: '#7e9aad',
     blurb:
-      'Ten parking decks on the same 94′ × 256′ structural hall (19,780 sq ft each), with three lifts, a full ramp loop and driveways down to 18′ width.',
+      'Five parking decks on the 94′ × 256′ plate, with 18′ driveways, motorcycle bays, three lifts and a two-lane ramp from the street.',
+  },
+  hall: {
+    label: 'Open halls',
+    short: 'Levels 08 · 14–17',
+    color: '#9ab58a',
+    blurb:
+      'Five clear floors of 19,780 sq ft with no units or parking bays drawn on them. The developer has not confirmed their use to us.',
   },
   residence: {
     label: 'Residences',
@@ -121,19 +129,21 @@ export const PROJECT = {
   kicker: 'Gulberg Main Boulevard · Lahore',
   tagline: 'Work. Live. Stay. Rise Above.',
   summary:
-    'A mixed-use high-rise on Gulberg Main Boulevard, a short walk from Lahore’s Central Business District. The supplied sanctioned drawing set runs to 24 levels: seven commercial levels of shops and showrooms, ten parking decks, six residence floors and a roof with a helipad. The June 2026 marketing catalogue still describes a 21-level LG+6 programme with office and hotel-apartment floors, so both configurations are shown side by side until the developer confirms one in writing.',
+    'A mixed-use high-rise on Gulberg Main Boulevard, a short walk from Lahore’s Central Business District. The supplied sanctioned drawing set runs to 24 levels: seven commercial levels of shops and showrooms, five parking decks (Levels 09–13), five open halls, six residence floors and a roof with a helipad. The June 2026 marketing catalogue still describes a 21-level LG+6 programme with office and hotel-apartment floors, so both configurations are shown side by side until the developer confirms one in writing.',
   source: 'https://www.sereneheightslahore.com/lahore',
   deliveryTimeline:
     '48 months (official catalogue) · 36 months (website & partner listings) — to be confirmed in the sale agreement',
   snapshot: [
     { value: '24', label: 'Levels on the drawings' },
     { value: '146', label: 'Units on the drawings' },
-    { value: '10', label: 'Parking decks' },
-    { value: '01', label: 'Level handed over' },
+    { value: '05', label: 'Parking decks' },
+    { value: 'LG', label: 'Grey structure complete' },
   ],
   programme: [
     { label: 'Shops & showrooms', value: 'Levels 01–07 · 78 units' },
-    { label: 'Parking decks', value: 'Levels 08–17 · 10 decks' },
+    { label: 'Open hall', value: 'Level 08 · HALL-801' },
+    { label: 'Parking decks', value: 'Levels 09–13 · 5 decks' },
+    { label: 'Open halls', value: 'Levels 14–17 · use to be confirmed' },
     { label: 'Residences', value: 'Levels 18–23 · 68 apartments' },
     { label: 'Roof', value: 'Level 24 · helipad, plant & tanks' },
     { label: 'Catalogue alternative', value: 'LG+6 · 5 parking · 5 office · 2 hotel · 2 penthouse' },
@@ -374,17 +384,17 @@ export const SPACES = [
     title: 'Shops & showrooms',
     image: asset('/assets/project/commercial.jpg'),
     interior: asset('/assets/project/commercial-interior.jpg'),
-    text: 'Seven commercial levels drawn as 78 shops and showrooms from 464 to 4,772 sq ft. Level 01 wraps the plot with a boulevard lobby, glass bridges and driveway access; the upper levels stack the same 94′ × 256′ hall around a central passage, so every shop holds a frontage.',
-    highlights: ['78 sanctioned shops & showrooms', 'Boulevard frontage on every level', 'Level 01 handed over'],
+    text: 'Seven commercial levels drawn as 78 shops and showrooms from 464 to 4,772 sq ft. Level 02 is the ground floor, with its own ramp up from Main Boulevard; Level 01 is the lower ground, with a ramp down; and the levels above keep shops down both sides of a central passage.',
+    highlights: ['78 sanctioned shops & showrooms', 'Glazed corner shops on the boulevard', 'LG grey structure complete'],
   },
   {
     id: 'parking',
-    eyebrow: 'Levels 08–17 · 10 decks',
+    eyebrow: 'Levels 09–13 · 5 decks',
     title: 'Parking decks',
     image: asset('/assets/project/office.jpg'),
     interior: asset('/assets/project/office-interior.jpg'),
-    text: 'Ten full-floor parking decks, each the same 94′ × 256′ hall (19,780 sq ft) with a ramp loop, 18′ minimum driveways and three lifts. The deck count is the single biggest difference between the drawings and the catalogue, which lists five parking levels.',
-    highlights: ['10 full-floor decks', '33′ ramps · 18′ driveways', 'Three lifts serving the stack'],
+    text: 'Five full-floor parking decks on the 94′ × 256′ plate, with a two-lane ramp, 18′ driveways, motorcycle bays and three lifts. The catalogue also lists five parking levels, so the two sources agree on the count.',
+    highlights: ['5 full-floor decks', '25′ ramp · 18′ driveways', 'Three lifts serving the stack'],
   },
   {
     id: 'residence',

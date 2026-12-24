@@ -12,6 +12,8 @@ The gallery has a third stage view beside **3D tower** and **2D plan**: the deve
 | Feature flag | `features.tvc` in `public/tenant.json` (default `true`) |
 | Source cut | `TVC LHR.mp4` — 256.4 s, 848 × 478, 25 fps |
 
+A 34-second moving cut of the same film plays on the televisions in the sample homes: `public/assets/tv/highlight.mp4`, see `src/lib/tv.ts`.
+
 ## What it is (and is not)
 
 The tour is **a stills sequence, not a video player**. One JPEG per shot, baked from the cut at a known timecode. That keeps the repo light (48 stills, 3.7 MB total, 1024 × 576 at quality 80), works on every device, and — the real reason — lets each frame carry a caption and a link into the 3D model, which a `<video>` cannot.
@@ -59,7 +61,7 @@ Frames are numbered in film order. `startFrame` is 0-based.
 | 14 | 1:18.8 | Corner entrance | tower | `L01` |
 | 15 | 1:23.0 | “46 feet wide entrance” | retail | `L01` |
 | 16 | 1:30.9 | “Lower ground luxury retail” | retail | `L01` |
-| 17 | 1:37.8 | “With easy parking access to commercial outlets” | retail | `L08` |
+| 17 | 1:37.8 | “With easy parking access to commercial outlets” | retail | `L09` |
 | 18 | 1:42.7 | “6 floors of luxury retail” | retail | `L04` |
 | 19 | 1:47.4 | “Premium 2 storey retail unit” | retail | `L03` |
 | 20 | 1:55.3 | “Private in-unit floor to floor elevator” | retail | `L04` |

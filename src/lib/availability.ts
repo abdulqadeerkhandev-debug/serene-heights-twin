@@ -206,3 +206,16 @@ export function statusBreakdown(totals: AvailabilityTotals): Array<{ label: stri
     { label: STATUS_META.sold.label, value: totals.sold, color: STATUS_META.sold.color },
   ]
 }
+
+/** Colour and wording for one unit. Hidden units only ever read "On request". */
+export const UNIT_TONES = {
+  available: { color: '#f2b84b', opacity: 0.3, label: 'Available' },
+  reserved: { color: '#5fa8d8', opacity: 0.22, label: 'Reserved' },
+  sold: { color: '#8a9299', opacity: 0.2, label: 'Sold' },
+  hidden: { color: '#c9d0d4', opacity: 0.12, label: 'On request' },
+} as const
+
+export function unitTone(unit: Unit, teamMode: boolean) {
+  if (!teamMode && !unit.publicVisible) return UNIT_TONES.hidden
+  return UNIT_TONES[unit.status === 'available' ? 'available' : unit.status === 'reserved' ? 'reserved' : 'sold']
+}
