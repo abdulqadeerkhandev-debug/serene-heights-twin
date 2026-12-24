@@ -4,6 +4,7 @@ import * as THREE from 'three'
 import { FAR_CARRIAGE, LANES, NEAR_CARRIAGE, NEAR_SERVICE, ROAD_EAST } from '../lib/street'
 import { APPROACH, U_TURNS, WEST_END, uTurnPoint } from '../lib/liberty'
 import { UNDERPASS_LENGTH, underpassPoint } from '../lib/landmarks'
+import { serviceRoad } from '../lib/crowd'
 import { play } from '../lib/playSim'
 import { useProjectStore } from '../store/useProjectStore'
 import type { CarName } from '../lib/carModels'
@@ -60,6 +61,8 @@ const MOVERS: Mover[] = LANE_SET.flatMap((lane, l) =>
     x: WEST + ((i + 0.3 * l) / lane.cars.length) * PERIOD,
   })),
 )
+
+serviceRoad.push(...MOVERS.filter((m) => m.z === LANES.nearServiceInner))
 
 /** Cars going down through the CBD underpass, waiting for a visitor ahead. */
 const UNDER: Array<{ s: number; speed: number; color: string; name: CarName }> = [

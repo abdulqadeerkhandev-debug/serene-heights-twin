@@ -151,7 +151,7 @@ export function openView(view: CctvView): void {
   const was = useCctv.getState().view
   if (view === 'cameras') {
     useCctv.setState({ view, id: null })
-    if (was !== 'cameras') useProjectStore.getState().resetView()
+    if (was !== 'cameras') useProjectStore.getState().showWhole()
     useProjectStore.getState().setPanelsOpen(false)
     return
   }
@@ -174,10 +174,10 @@ export function focusNetworkFloor(index: number | null): void {
 
 export function closeCameras(): void {
   stopLooking()
-  if (useCctv.getState().view !== 'cameras') useProjectStore.getState().resetView()
+  if (useCctv.getState().view !== 'cameras') useProjectStore.getState().showWhole()
   useCctv.setState({ on: false, id: null, view: 'cameras', sample: false })
   const state = useProjectStore.getState()
-  if (!state.selectedFloorId) state.setPanelsOpen(!state.pureView)
+  if (!state.selectedFloorId) state.setPanelsOpen(!state.pureView && state.panelsWanted)
 }
 
 export function lookThrough(id: string): void {
@@ -405,7 +405,7 @@ export function CctvPanel() {
               useCctv.setState({ id: null })
               if (event.target.value) viewFloor(event.target.value)
               else {
-                useProjectStore.getState().resetView()
+                useProjectStore.getState().showWhole()
                 useProjectStore.getState().setPanelsOpen(false)
               }
             }}

@@ -31,6 +31,14 @@ const FLOOR_OFFSET = new THREE.Vector3(38, 9, 62)
 /** An opened floor is read from above, through the gap over it. */
 const OPEN_OFFSET = new THREE.Vector3(56, 44, 56)
 
+/** The opening view: the front door at eye level, with the shops, the people and the guard. */
+const DOOR_FOV = 52
+function doorPose(aspect: number, target: THREE.Vector3, position: THREE.Vector3): void {
+  const tall = aspect < 0.9
+  target.set(tall ? 1 : 0, tall ? 10.5 : 6.3, FRONT_FACE)
+  position.set(tall ? 3 : 2.5, 3.4, FRONT_FACE + 27)
+}
+
 function aspectMultiplier(aspect: number): number {
   if (aspect < 0.8) return 1.28
   if (aspect < 1.15) return 1.18
@@ -53,6 +61,7 @@ function CameraRig() {
   const desiredPos = useRef(new THREE.Vector3())
   const desiredTarget = useRef(new THREE.Vector3())
   const animating = useRef(false)
+  const desiredFov = useRef(HOME_FOV)
   const lastNonce = useRef(-1)
   const initialised = useRef(false)
 
@@ -87,20 +96,24 @@ function CameraRig() {
     // Through a security camera, the picture is as wide as its lens makes it.
     const eye = cameraGoal === 'cctv' ? cameraById(useCctv.getState().id) : undefined
     const lens = camera as THREE.PerspectiveCamera
-    let fov = HOME_FOV
+    let fov = cameraGoal === 'entrance' ? (aspect < 0.9 ? 66 : DOOR_FOV) : HOME_FOV
     if (eye) {
       const up = eye.spec.kind === 'fisheye' ? 1.75 : vfov(eye.spec)
       const across = eye.spec.kind === 'fisheye' ? 2.2 : hfov(eye.spec)
       fov = THREE.MathUtils.radToDeg(aspect >= 16 / 9 ? up : 2 * Math.atan(Math.tan(across / 2) / aspect))
     }
     const near = eye ? 0.1 : 0.8
-    if (Math.abs(lens.fov - fov) > 0.01 || lens.near !== near) {
+    // The lens changes as the camera glides, except through a security camera.
+    const cut = eye !== undefined || lens.near !== near || !initialised.current
+    desiredFov.current = fov
+    if (cut) {
       lens.fov = fov
       lens.near = near
       lens.updateProjectionMatrix()
     }
 
     if (lastNonce.current === cameraNonce && initialised.current) return
+    const first = !initialised.current
     lastNonce.current = cameraNonce
     initialised.current = true
 
@@ -155,6 +168,13 @@ function CameraRig() {
       if (aspect < 0.9) desiredTarget.current.y -= xrayOn ? 14 : 5
       desiredPos.current.copy(desiredTarget.current).addScaledVector(xrayOn ? OPEN_OFFSET : FLOOR_OFFSET, aspect < 0.9 ? 1.5 : Math.min(aspectScale, 1.25))
       desiredPos.current.y = Math.max(desiredPos.current.y, 5)
+    } else if (cameraGoal === 'entrance') {
+      doorPose(aspect, desiredTarget.current, desiredPos.current)
+      if (first) {
+        // Start a few steps back and walk up to it.
+        camera.position.copy(desiredPos.current).add(new THREE.Vector3(3, 2.5, 13))
+        ctrl.target.copy(desiredTarget.current)
+      }
     } else if (cameraGoal === 'front') {
       desiredTarget.current.copy(FRONT_TARGET)
       desiredPos.current
@@ -177,14 +197,22 @@ function CameraRig() {
     if (driveMode) return
     if (!initialised.current) {
       const aspectScale = aspectMultiplier(size.width / size.height)
-      desiredTarget.current.copy(OVERVIEW_TARGET)
-      desiredPos.current.copy(OVERVIEW_TARGET).addScaledVector(OVERVIEW_OFFSET, aspectScale)
+      if (useProjectStore.getState().cameraGoal === 'entrance') doorPose(size.width / size.height, desiredTarget.current, desiredPos.current)
+      else {
+        desiredTarget.current.copy(OVERVIEW_TARGET)
+        desiredPos.current.copy(OVERVIEW_TARGET).addScaledVector(OVERVIEW_OFFSET, aspectScale)
+      }
       camera.position.copy(desiredPos.current)
       ctrl.target.copy(desiredTarget.current)
       ctrl.update()
       initialised.current = true
       lastNonce.current = cameraNonce
       return
+    }
+    const lens = camera as THREE.PerspectiveCamera
+    if (Math.abs(lens.fov - desiredFov.current) > 0.02) {
+      lens.fov += (desiredFov.current - lens.fov) * (1 - Math.exp(-3.4 * Math.min(delta, 0.05)))
+      lens.updateProjectionMatrix()
     }
     if (!animating.current) return
     if (useCctv.getState().looking) return

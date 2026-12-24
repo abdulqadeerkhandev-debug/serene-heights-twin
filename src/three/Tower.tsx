@@ -33,6 +33,7 @@ import { Ghost, Merged, type GhostLook, type MergedGeometry } from './Merged'
 import { Network } from './Network'
 import { STEPS } from '../lib/network'
 import { focusNetworkFloor } from '../components/ViewControls'
+import { cloudPine, treeMaterials } from './trees'
 import { FacadeLogo, ShopSigns } from './Signs'
 import { DoorPlates, Wayfinding } from './Wayfinding'
 import { carFor, type CarName } from '../lib/carModels'
@@ -259,7 +260,7 @@ function LevelModel({ item, open, inside, here, near, raise, ghost }: { near: bo
       {ghost === 'off' && !open && <Merged items={bare ? openViewOf(index).shell : solid.shell} clear={here} />}
       {ghost === 'off' && <Merged items={solid.core} />}
       {inside && ghost === 'off' && <Merged items={bare ? openViewOf(index).inside : insideOf(index)} shadows={false} />}
-      {ghost === 'off' && (here || open || watched) && <Furniture index={index} following={here} />}
+      {ghost === 'off' && (here || open || watched || (index >= STREET_INDEX && index <= STREET_INDEX + 1)) && <Furniture index={index} following={here} front={!here && !open && !watched} />}
       {inside && ghost === 'off' && !open && floor.zone === 'shop' && <ShopSigns index={index} />}
       {inside && ghost === 'off' && (playing || open || index > STREET_INDEX + 1) && <Wayfinding index={index} boards={!open} />}
       {near && playing && plates && <DoorPlates index={index} />}
@@ -451,11 +452,24 @@ export function Tower() {
       ))}
       {!ghost && parked.map(([key, set]) => <ParkedCars key={key} name={set.name} near={set.near} cars={set.cars} />)}
       {!ghost && <Lifts raiseFrom={opened} />}
+      {!ghost && opened !== 9 && ready > 9 && <FacadePine raise={opened !== null && opened < 9 ? OPEN_GAP : 0} />}
       {opened === null && !ghost && <RampSigns />}
       {!ghost && opened !== 3 && opened !== 4 && <FacadeLogo raise={opened !== null && opened < 3 ? OPEN_GAP : 0} />}
       {ghost && <Network />}
       {cctv && !ghost && !playing && <Cctv opened={opened} gap={OPEN_GAP} />}
       {!ghost && <CrownSign raised={opened !== null && opened < 22} />}
+    </group>
+  )
+}
+
+/** The shaped pine in the middle slot of the facade, standing in its planter on L10. */
+function FacadePine({ raise }: { raise: number }) {
+  const shape = useMemo(cloudPine, [])
+  const lib = treeMaterials()
+  return (
+    <group position={[wx(47), STACK[9].y - 2.3 + raise, wz(248)]}>
+      <mesh geometry={shape.wood} material={lib.bark} castShadow raycast={() => null} />
+      <mesh geometry={shape.leaves} material={lib.leaf.needles} castShadow raycast={() => null} />
     </group>
   )
 }

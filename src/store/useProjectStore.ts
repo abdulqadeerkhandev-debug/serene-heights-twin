@@ -36,7 +36,7 @@ import { getTenant } from '../lib/tenant'
 export const DEMO_TEAM_PIN = '2468'
 
 export type { TeamRole } from '../data/roles'
-export type CameraGoal = 'overview' | 'front' | 'floor' | 'unit' | 'spot' | 'drive' | 'cctv' | 'network'
+export type CameraGoal = 'entrance' | 'overview' | 'front' | 'floor' | 'unit' | 'spot' | 'drive' | 'cctv' | 'network'
 export type StageView = '3d' | '2d' | 'tour'
 export type CrmTab = 'pipeline' | 'activity' | 'site' | 'connections' | 'executive'
 
@@ -129,7 +129,10 @@ interface ProjectState {
   zoomToSpot: (floorId: string, point: { x: number; y: number; z: number }, distance?: number) => void
   setHoveredFloor: (floorId: string | null) => void
   focusFront: () => void
+  /** Back to the opening view, at the front door. */
   resetView: () => void
+  /** The whole tower from across the boulevard. */
+  showWhole: () => void
   setXray: (mode: XrayMode) => void
   cycleXray: () => void
   revealAvailability: (input: { zone: ZoneId; label?: string; availableOnly?: boolean; floorIds?: string[] }) => void
@@ -154,6 +157,12 @@ interface ProjectState {
   pureView: boolean
   /** The rails either side. A click on the building puts them away. */
   panelsOpen: boolean
+  /** The visitor asked for the side panels; otherwise they stay away until a unit is opened. */
+  panelsWanted: boolean
+  toggleRails: () => void
+  /** Neighbouring buildings and their labels, away from the drive and the walk. */
+  surroundings: boolean
+  toggleSurroundings: () => void
   setPureView: (on: boolean) => void
   setPanelsOpen: (open: boolean) => void
   /** A click on the building: open that floor and show it without the cards. */
@@ -299,7 +308,7 @@ export const useProjectStore = create<ProjectState>()(
       siteUpdates: initialSiteUpdates(),
       floorProgress: initialFloorProgress(),
       leadTarget: null,
-      cameraGoal: 'overview',
+      cameraGoal: 'entrance',
       cameraNonce: 0,
       cameraFocus: null,
       xray: 'off',
@@ -307,7 +316,11 @@ export const useProjectStore = create<ProjectState>()(
       availabilityOpen: false,
       revealOpen: false,
       pureView: false,
-      panelsOpen: true,
+      panelsOpen: false,
+      panelsWanted: false,
+      toggleRails: () => set((state) => ({ panelsWanted: !state.panelsOpen, panelsOpen: !state.panelsOpen })),
+      surroundings: false,
+      toggleSurroundings: () => set((state) => ({ surroundings: !state.surroundings })),
       driveMode: false,
       driveLevelId: null,
       driveError: null,
@@ -323,7 +336,7 @@ export const useProjectStore = create<ProjectState>()(
           cameraNonce: get().cameraNonce + 1,
         }),
 
-      setPureView: (on) => set({ pureView: on, panelsOpen: !on }),
+      setPureView: (on) => set((state) => ({ pureView: on, panelsOpen: !on && state.panelsWanted })),
       setPanelsOpen: (open) => set({ panelsOpen: open }),
 
       viewFloor: (floorId) =>
@@ -342,7 +355,7 @@ export const useProjectStore = create<ProjectState>()(
       clearFloor: () => {
         const state = get()
         if (state.xray === 'floor') {
-          set({ xray: 'off', selectedFloorId: null, selectedUnitId: null, panelsOpen: !state.pureView, cameraGoal: 'overview', cameraFocus: null, cameraNonce: state.cameraNonce + 1 })
+          set({ xray: 'off', selectedFloorId: null, selectedUnitId: null, panelsOpen: !state.pureView && state.panelsWanted, cameraGoal: 'overview', cameraFocus: null, cameraNonce: state.cameraNonce + 1 })
           return
         }
         // In X-ray, closing the floor card closes the floor but leaves the camera
@@ -419,16 +432,21 @@ export const useProjectStore = create<ProjectState>()(
         }),
 
       resetView: () =>
-        set({
-          panelsOpen: !get().pureView,
+        set((state) => ({
+          panelsOpen: !state.pureView && state.panelsWanted,
           selectedFloorId: null,
           selectedUnitId: null,
-          cameraGoal: 'overview',
+          cameraGoal: 'entrance',
           cameraFocus: null,
-          cameraNonce: get().cameraNonce + 1,
+          cameraNonce: state.cameraNonce + 1,
           reveal: null,
           xray: 'off',
-        }),
+        })),
+
+      showWhole: () => {
+        get().resetView()
+        set({ cameraGoal: 'overview' })
+      },
 
       setXray: (mode) =>
         set((state) => ({

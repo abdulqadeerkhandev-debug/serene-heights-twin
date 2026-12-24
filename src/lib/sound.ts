@@ -131,7 +131,7 @@ function chirp(r: Rig): void {
     osc.frequency.exponentialRampToValueAtTime(base * (1.15 + Math.random() * 0.3), t + 0.05)
     osc.frequency.exponentialRampToValueAtTime(base * 0.92, t + 0.1)
     g.gain.setValueAtTime(0, t)
-    g.gain.linearRampToValueAtTime(0.035, t + 0.02)
+    g.gain.linearRampToValueAtTime(0.02, t + 0.02)
     g.gain.linearRampToValueAtTime(0, t + 0.1)
     osc.connect(g).connect(side)
     osc.start(t)
@@ -147,7 +147,7 @@ function footstep(r: Rig): void {
   tone.type = 'lowpass'
   tone.frequency.value = 520 + Math.random() * 260
   const g = ctx.createGain()
-  g.gain.setValueAtTime(0.32, ctx.currentTime)
+  g.gain.setValueAtTime(0.16, ctx.currentTime)
   g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.11)
   src.connect(tone).connect(g).connect(r.master)
   src.start(ctx.currentTime, Math.random() * 6, 0.12)
@@ -182,7 +182,7 @@ export function horn(down: boolean): void {
   }
 }
 
-let nextHorn = 5
+let nextHorn = 30
 let nextBird = 2
 let stride = 0
 const TICK = 0.1
@@ -200,9 +200,9 @@ function tick(): void {
   const gust = 0.55 + 0.25 * Math.sin(t * 0.31) + 0.2 * Math.sin(t * 0.83 + 1) + 0.12 * Math.sin(t * 1.9)
   const high = Math.min(1, scene.height / 60)
   const outside = scene.indoor ? 0.3 : 1
-  ease(r.breeze.gain, gust * outside * (0.3 + high * 0.35), 0.6)
+  ease(r.breeze.gain, gust * outside * (0.13 + high * 0.12), 0.6)
   ease(r.breezeTone.frequency, (scene.indoor ? 230 : 380) + gust * 320 + high * 120, 0.8)
-  ease(r.road.gain, (scene.indoor ? 0.2 : 0.55) * (1 - high * 0.5) * (1 - scene.night * 0.35), 0.8)
+  ease(r.road.gain, (scene.indoor ? 0.05 : 0.17) * (1 - high * 0.5) * (1 - scene.night * 0.35), 0.8)
 
   const driving = scene.mode === 'drive'
   const v = Math.abs(scene.speed)
@@ -210,8 +210,8 @@ function tick(): void {
   const rpm = 38 + (v / gear) * 72 + (scene.throttle ? 10 : 0)
   r.pistons.forEach((osc, i) => ease(osc.frequency, rpm * [1, 1.5, 2.01][i], 0.09))
   ease(r.engineTone.frequency, 190 + rpm * 3 + (scene.throttle ? 330 : 0), 0.1)
-  ease(r.engine.gain, driving ? 0.07 + (scene.throttle ? 0.1 : 0) + v * 0.0012 : 0, 0.12)
-  ease(r.tyres.gain, driving ? Math.min(0.4, v * 0.011) : 0, 0.15)
+  ease(r.engine.gain, driving ? 0.035 + (scene.throttle ? 0.045 : 0) + v * 0.0008 : 0, 0.12)
+  ease(r.tyres.gain, driving ? Math.min(0.2, v * 0.006) : 0, 0.15)
 
   if (scene.mode === 'walk' && scene.moving > 0.2) {
     stride += TICK * (2 + scene.moving)
@@ -223,16 +223,16 @@ function tick(): void {
 
   nextHorn -= TICK
   if (nextHorn < 0) {
-    nextHorn = 9 + Math.random() * 16
+    nextHorn = 45 + Math.random() * 60
     const pan = Math.random() * 1.8 - 0.9
     const pitch = 0.82 + Math.random() * 0.4
-    const level = (scene.indoor ? 0.012 : 0.03) * (1 - high * 0.45)
+    const level = (scene.indoor ? 0.004 : 0.012) * (1 - high * 0.45)
     toot(r, t, 0.12 + Math.random() * 0.25, level, pitch, pan, true)
     if (Math.random() > 0.5) toot(r, t + 0.42, 0.2 + Math.random() * 0.4, level, pitch, pan, true)
   }
   nextBird -= TICK
   if (nextBird < 0) {
-    nextBird = 3 + Math.random() * 7
+    nextBird = 6 + Math.random() * 12
     if (!scene.indoor && scene.night < 0.3 && v < 6) chirp(r)
   }
 }

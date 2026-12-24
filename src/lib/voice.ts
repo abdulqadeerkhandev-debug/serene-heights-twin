@@ -32,7 +32,7 @@ function voiceFor(who: Speaker): SpeechSynthesisVoice | null {
 }
 
 /** Say it aloud; a new line from anybody replaces the one being spoken. */
-export function speak(text: string, who: Speaker = 'lift'): void {
+export function speak(text: string, who: Speaker = 'lift', wait = false): void {
   const { sound, voice, volume, voiceRate } = useSettings.getState()
   if (!can || !sound || !voice || document.hidden) return
   const line = new SpeechSynthesisUtterance(text)
@@ -43,7 +43,7 @@ export function speak(text: string, who: Speaker = 'lift'): void {
   // The same few voices serve everybody, so pitch tells them apart.
   const i = PEOPLE.indexOf(who as PersonName)
   line.pitch = who === 'lift' ? 1.05 : who === 'guard' ? 0.8 : 0.88 + (i % 4) * 0.09
-  window.speechSynthesis.cancel()
+  if (!wait) window.speechSynthesis.cancel()
   window.speechSynthesis.speak(line)
 }
 
@@ -114,7 +114,7 @@ export function announce(dt: number): void {
   // Only the ramps of the building, not the underpass.
   const way = fresh || Math.abs(rate) < 0.2 || Math.abs(rate) > 6 || Math.abs(speed) < 0.4 || !insideTower(x, z) ? 0 : Math.sign(rate)
   if (way !== 0 && (way !== slope.way || slope.quiet === 0)) {
-    speak(way > 0 ? 'Going up the ramp. Please drive slowly.' : 'Going down the ramp. Please drive slowly.')
+    speak(way > 0 ? 'Going up the ramp. Please drive slowly.' : 'Going down the ramp. Please drive slowly.', 'lift', useTalk.getState().who === 'guard')
     slope.way = way
     slope.quiet = 25
   } else if (way !== 0) slope.quiet = Math.max(slope.quiet, 6)
@@ -150,15 +150,20 @@ const SAY: Record<string, string[]> = {
 }
 
 /** Somebody was clicked: they stop, turn round and answer. */
-export function talkTo(w: Walker): void {
-  const { index } = play.place()
+export function talkTo(w: Walker, outside = false): void {
+  const index = outside ? null : play.place().index
   let lines = SAY[index === null ? 'road' : FLOORS[index].zone]
-  if (play.mode === 'drive') lines = ['Hi! After you.', 'Hello! Nice car.', 'Assalam o alaikum! Drive slowly, please.']
+  if (!outside && play.mode === 'drive') lines = ['Hi! After you.', 'Hello! Nice car.', 'Assalam o alaikum! Drive slowly, please.']
   if (w.waiting && index !== null) {
     const lift = liftNear(w.x, w.z, index)
     lines = lift && liftDoorOpen(lift, index) ? ['Hi! The lift is here. After you.'] : lift && lift.target !== null ? ['Hi! The lift is coming.'] : ['Hi! I am waiting for the lift. It is coming.', 'Hello! Press the button, the lift will come.']
   }
   w.talk = tell(w.name, lines)
+}
+
+/** Said once, unasked, when the visitor comes up to the entrance. */
+export function guardGreets(inCar: boolean): void {
+  tell('guard', [inCar ? 'Hello sir! Welcome to Serene Heights. Please go in.' : 'Hello sir! Welcome to Serene Heights.'])
 }
 
 export function talkToGuard(): void {

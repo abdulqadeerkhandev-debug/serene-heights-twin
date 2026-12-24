@@ -20,12 +20,15 @@ interface Piece {
   d: number
 }
 let pieces: Map<ItemName, Piece> | null = null
-let job: Promise<void> | null = null
+const jobs = new Map<string, Promise<void>>()
+const FILES = ['decor.glb', 'rooms.glb']
 
-function load(): Promise<void> {
-  job ??= new GLTFLoader().loadAsync(asset('/assets/interiors/rooms.glb')).then(({ scene }) => {
+function load(file: string): Promise<void> {
+  const going = jobs.get(file)
+  if (going) return going
+  const job = new GLTFLoader().loadAsync(asset(`/assets/interiors/${file}`)).then(({ scene }) => {
     scene.updateMatrixWorld(true)
-    const out = new Map<ItemName, Piece>()
+    const out = new Map<ItemName, Piece>(pieces ?? [])
     for (const node of [...scene.children]) {
       const by = new Map<THREE.Material, THREE.BufferGeometry[]>()
       node.traverse((o) => {
@@ -44,9 +47,8 @@ function load(): Promise<void> {
     }
     pieces = out
   })
-  job.catch(() => {
-    job = null
-  })
+  jobs.set(file, job)
+  job.catch(() => jobs.delete(file))
   return job
 }
 
@@ -54,12 +56,14 @@ function load(): Promise<void> {
 export function usePieces(want = true): Map<ItemName, Piece> | null {
   const [, refresh] = useState(0)
   useEffect(() => {
-    if (!want || pieces) return undefined
+    if (!want) return undefined
     let live = true
-    load().then(
-      () => live && refresh((n) => n + 1),
-      (error: unknown) => console.warn('Furniture did not load', error),
-    )
+    for (const file of FILES) {
+      load(file).then(
+        () => live && refresh((n) => n + 1),
+        (error: unknown) => console.warn(`${file} did not load`, error),
+      )
+    }
     return () => {
       live = false
     }
@@ -88,7 +92,7 @@ export const softShadow = (() => {
   }
 })()
 const flat = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2)
-const FLOATING: ItemName[] = ['pendant', 'curtain', 'rug', 'camera']
+const FLOATING: ItemName[] = ['pendant', 'curtain', 'rug', 'camera', 'chandelier', 'vase', 'vaseTall', 'brassVase', 'bust', 'horse', 'dummyA', 'dummyB', 'dummyC', 'dummyD']
 
 function Batch({ geometry, material, items, shadow }: { geometry: THREE.BufferGeometry; material: THREE.Material; items: Item[]; shadow?: Piece }) {
   const ref = useRef<THREE.InstancedMesh>(null)
@@ -110,10 +114,22 @@ function Batch({ geometry, material, items, shadow }: { geometry: THREE.BufferGe
 
 const NEAR = 24
 
-/** The furniture of one level; when somebody is on it, only what is near them. */
-export function Furniture({ index, following }: { index: number; following: boolean }) {
+/** Behind the glass on the boulevard. */
+const FRONT_Z = 200
+
+/**
+ * The furniture of one level; when somebody is on it, only what is near them,
+ * and from outside (`front`) only what shows through the shop windows.
+ */
+export function Furniture({ index, following, front = false }: { index: number; following: boolean; front?: boolean }) {
   const { items } = levelParts(index)
-  const ready = usePieces(items.length > 0)
+  const [settled, setSettled] = useState(!front)
+  useEffect(() => {
+    // Let the building itself appear first.
+    const id = window.setTimeout(() => setSettled(true), 700)
+    return () => window.clearTimeout(id)
+  }, [])
+  const ready = usePieces(settled && items.length > 0)
   const [spot, setSpot] = useState('')
   const clock = useRef(1)
   useFrame((_, dt) => {
@@ -128,11 +144,12 @@ export function Furniture({ index, following }: { index: number; following: bool
     const [x, z] = spot ? spot.split(',').map(Number) : [0, 0]
     const by = new Map<ItemName, Item[]>()
     for (const it of items) {
+      if (front && it.fz < FRONT_Z) continue
       if (following && (!spot || Math.hypot(wx(it.fx) - x, wz(it.fz) - z) > NEAR)) continue
       by.set(it.name, [...(by.get(it.name) ?? []), it])
     }
     return [...by]
-  }, [items, following, spot])
+  }, [items, following, front, spot])
   if (!ready) return null
   return (
     <group>

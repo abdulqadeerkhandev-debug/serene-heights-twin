@@ -9,3 +9,9 @@ Simplified and packed into `rooms.glb`.
 - Built for this project with those textures: sofa, bed, dining table, curtains, rug, office desk and chair
 
 All furniture is illustrative and not part of any sale.
+
+## `decor.glb`
+
+- Poly Haven (CC0): `horse_statue_01`, `marble_bust_01`, `Chandelier_02`, `ceramic_vase_01`, `ceramic_vase_03`, `brass_vase_02`, simplified
+- Shop-window figures: clothes of four Microsoft Rocketbox characters (MIT, see `../people/CREDITS.md`), posed once, with
+  heads and hands in one ivory finish

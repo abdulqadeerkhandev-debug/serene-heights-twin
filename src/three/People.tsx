@@ -4,12 +4,12 @@ import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { asset } from '../lib/assets'
-import { GUARD, PEOPLE, crowd, type PersonName } from '../lib/crowd'
+import { GUARD, PEOPLE, crowd, serviceRoad, type PersonName } from '../lib/crowd'
 import { clearLine } from '../lib/ground'
 import { play } from '../lib/playSim'
 import { useSettings } from '../lib/settings'
 import { useProjectStore } from '../store/useProjectStore'
-import { talkTo, talkToGuard, useTalk } from '../lib/voice'
+import { guardGreets, talkTo, talkToGuard, useTalk } from '../lib/voice'
 import { softShadow } from './Furniture'
 
 /**
@@ -85,15 +85,18 @@ const unseen = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, dept
 /** Speed at which each clip's feet stay put on the floor. */
 const STRIDE = { m: 1.4, f: 1.29 }
 
-function Figure({ model, name, pose, onTalk }: { model: Model; name: PersonName | 'guard'; onTalk: () => void; pose: (group: THREE.Group, dt: number) => { walking: boolean; pace: number } | null }) {
+function Figure({ model, name, pose, onTalk }: { model: Model; name: PersonName | 'guard'; onTalk: () => void; pose: (group: THREE.Group, dt: number) => { walking: boolean; pace: number; salute?: boolean } | null }) {
   const group = useRef<THREE.Group>(null)
   const blend = useRef(0)
   const said = useTalk((state) => (state.who === name ? state.text : null))
   const tap = (event: ThreeEvent<MouseEvent>) => {
-    if (event.delta > 6 || event.distance > 18 || !group.current?.visible || !inSight(group.current.position)) return
+    if (event.delta > 6 || !group.current?.visible) return
+    const driving = useProjectStore.getState().driveMode
+    if (event.distance > (driving ? 18 : 70) || (driving && !inSight(group.current.position))) return
     event.stopPropagation()
     onTalk()
   }
+  const raised = useRef(0)
   const rig = useMemo(() => {
     const mixer = new THREE.AnimationMixer(model.scene)
     const act = (clip: string) => {
@@ -101,8 +104,8 @@ function Figure({ model, name, pose, onTalk }: { model: Model; name: PersonName 
       a.time = Math.random() * a.getClip().duration
       return a
     }
-    return { mixer, walk: act('walk'), idle: act('idle') }
-  }, [model])
+    return { mixer, walk: act('walk'), idle: act('idle'), arm: name === 'guard' ? saluteArm(model.scene) : null }
+  }, [model, name])
   useEffect(() => {
     rig.walk.play()
     rig.idle.play()
@@ -120,7 +123,10 @@ function Figure({ model, name, pose, onTalk }: { model: Model; name: PersonName 
     rig.idle.setEffectiveWeight(1 - blend.current)
     const women = name === 'hijab' || name === 'cardigan' || name === 'jacket'
     rig.walk.setEffectiveTimeScale(now.pace / (women ? STRIDE.f : STRIDE.m))
+    rig.arm?.rest()
     rig.mixer.update(dt)
+    raised.current += ((now.salute ? 1 : 0) - raised.current) * Math.min(1, dt * 7)
+    rig.arm?.raise(raised.current)
   })
   return (
     <group ref={group} visible={false}>
@@ -132,7 +138,7 @@ function Figure({ model, name, pose, onTalk }: { model: Model; name: PersonName 
         position={[0, 0.92, 0]}
         onClick={tap}
         onPointerOver={(event) => {
-          if (group.current?.visible && event.distance < 18) document.body.style.cursor = 'pointer'
+          if (group.current?.visible && event.distance < 70) document.body.style.cursor = 'pointer'
         }}
         onPointerOut={() => {
           document.body.style.cursor = ''
@@ -147,22 +153,91 @@ function Figure({ model, name, pose, onTalk }: { model: Model; name: PersonName 
   )
 }
 
+/**
+ * A salute with the right arm, laid over whatever the body is doing: upper arm
+ * out at shoulder height, forearm and hand back to the peak of the cap.
+ */
+function saluteArm(scene: THREE.Group) {
+  const find = (bone: string) => scene.getObjectByName(`Bip01_${bone}`)!
+  const [upper, fore, hand, head] = ['R_UpperArm', 'R_Forearm', 'R_Hand', 'Head'].map(find)
+  const finger = hand.children.find((c) => /Finger2/.test(c.name)) ?? hand.children[0]
+  const bones = [upper, fore, hand]
+  const kept = bones.map((b) => b.quaternion.clone())
+  let moved = false
+  const [a, b, want] = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]
+  const [body, turn, world, parent] = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()]
+  const still = new THREE.Quaternion()
+  /** Turn `bone` so that `child` lies along `want`, by the share `k`. */
+  const aim = (bone: THREE.Object3D, child: THREE.Object3D, k: number) => {
+    bone.updateWorldMatrix(true, true)
+    bone.getWorldPosition(a)
+    child.getWorldPosition(b)
+    turn.setFromUnitVectors(b.sub(a).normalize(), want.normalize())
+    turn.slerpQuaternions(still, turn.clone(), k)
+    bone.getWorldQuaternion(world)
+    bone.parent!.getWorldQuaternion(parent)
+    bone.quaternion.copy(parent.invert().multiply(turn.multiply(world)))
+  }
+  return {
+    /** Put the bones back before the clip plays on: it only writes what changes. */
+    rest() {
+      if (moved) bones.forEach((bone, i) => bone.quaternion.copy(kept[i]))
+      moved = false
+    },
+    raise(k: number) {
+      if (k < 0.01) return
+      bones.forEach((bone, i) => kept[i].copy(bone.quaternion))
+      moved = true
+      scene.getWorldQuaternion(body)
+      aim(upper, fore, (want.set(-0.88, 0.06, 0.42).applyQuaternion(body), k))
+      const temple = () => {
+        head.updateWorldMatrix(true, false)
+        head.getWorldPosition(want)
+        return want.add(b.set(-0.1, 0.13, 0.13).applyQuaternion(body))
+      }
+      fore.updateWorldMatrix(true, false)
+      temple().sub(fore.getWorldPosition(a))
+      aim(fore, hand, k)
+      hand.updateWorldMatrix(true, false)
+      temple().sub(hand.getWorldPosition(a))
+      if (want.length() < 0.05) want.set(0.6, 0.5, 0).applyQuaternion(body)
+      if (finger) aim(hand, finger, k)
+    },
+  }
+}
+
+/** Where the visitor counts as standing while they look from outside. */
+const WATCHING = { x: 1, y: 0, z: 40, heading: Math.PI, car: false }
+
 const CAST = [...PEOPLE.slice(0, 2), 'guard', ...PEOPLE.slice(2)] as const
 
 export function People() {
   const on = useSettings((state) => state.people)
   const barriers = useSettings((state) => state.barriers)
   const driving = useProjectStore((state) => state.driveMode)
-  const ready = useModels(CAST, driving && (on || barriers))
+  const front = useProjectStore((state) => state.stageView === '3d')
+  const [settled, setSettled] = useState(false)
+  useEffect(() => {
+    // Let the building appear first.
+    const id = window.setTimeout(() => setSettled(true), 900)
+    return () => window.clearTimeout(id)
+  }, [])
+  const active = driving || (front && settled)
+  const post = useRef({ met: false, hold: 0 })
+  const ready = useModels(CAST, active && (on || barriers))
   useFrame((_, delta) => {
-    if (!driving || !on) return
+    if (!active || !on) return
+    if (!driving) {
+      crowd.step(Math.min(delta, 0.05), null, WATCHING, null)
+      return
+    }
     const { index, x, y, z } = play.place()
     const walk = play.mode === 'walk'
     const c = play.car
     const car = { x: c.x, y: c.y, z: c.z, heading: c.heading, car: true, speed: walk ? 0 : c.speed }
     crowd.step(Math.min(delta, 0.05), index, walk ? { x, y, z, heading: play.person.yaw, car: false } : car, walk ? car : null)
   }, -1)
-  if (!driving) return null
+  if (!active) return null
   const guard = ready.get('guard')
   return (
     <group>
@@ -175,7 +250,7 @@ export function People() {
                 key={w.name}
                 name={w.name}
                 model={model}
-                onTalk={() => talkTo(w)}
+                onTalk={() => talkTo(w, !driving)}
                 pose={(g) => {
                   if (!w.show) return null
                   g.position.set(w.x, w.y, w.z)
@@ -192,15 +267,24 @@ export function People() {
           model={guard}
           onTalk={talkToGuard}
           pose={(g, dt) => {
-            const { x, y, z } = play.place()
+            const { x, y, z } = driving ? play.place() : WATCHING
             const d = Math.hypot(x - GUARD.x, z - GUARD.z)
             if (d > 90 || Math.abs(y) > 12) return null
+            const duty = post.current
+            const inCar = driving && play.mode === 'drive'
+            if (driving && d < (inCar ? 13 : 7) && !duty.met) {
+              duty.met = true
+              guardGreets(inCar)
+            } else if (!driving || d > 28) duty.met = false
+            // Salutes the visitor's car, and the ones that go by on the service road
+            const passing = (inCar && d < 13 && Math.abs(play.car.speed) > 0.3) || serviceRoad.some((car) => Math.abs(car.x - GUARD.x) < 8)
+            duty.hold = passing ? 1.1 : Math.max(0, duty.hold - dt)
             // Watches the road, and turns to whoever comes close.
             const want = d < 12 ? Math.atan2(x - GUARD.x, z - GUARD.z) : -0.35
             const off = Math.atan2(Math.sin(want - g.rotation.y), Math.cos(want - g.rotation.y))
             g.position.set(GUARD.x, 0, GUARD.z)
             g.rotation.y += off * Math.min(1, dt * 2.2)
-            return { walking: false, pace: 1.3 }
+            return { walking: false, pace: 1.3, salute: duty.hold > 0 }
           }}
         />
       )}

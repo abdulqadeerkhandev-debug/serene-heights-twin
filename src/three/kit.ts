@@ -110,6 +110,48 @@ const herringbone = () =>
     ctx.restore()
   }, 5)
 
+/** Polished white marble slabs with soft grey and gold veins. */
+const marbleTexture = () =>
+  canvas(
+    1024,
+    (ctx, s, r) => {
+      ctx.fillStyle = '#efebe4'
+      ctx.fillRect(0, 0, s, s)
+      const half = s / 2
+      for (const [ox, oy] of [[0, 0], [half, 0], [0, half], [half, half]]) {
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(ox, oy, half, half)
+        ctx.clip()
+        for (let i = 0; i < 26; i += 1) {
+          let x = ox + r() * half * 1.4 - half * 0.2
+          let y = oy - 20
+          const main = i < 4
+          ctx.beginPath()
+          ctx.moveTo(x, y)
+          while (y < oy + half + 20) {
+            x += (r() - 0.36) * 46
+            y += 10 + r() * 26
+            ctx.lineTo(x, y)
+          }
+          const gold = r() > 0.72
+          ctx.strokeStyle = gold ? `rgba(176,140,84,${main ? 0.3 : 0.12})` : `rgba(96,98,104,${main ? 0.3 : 0.08})`
+          ctx.filter = main ? 'blur(1.4px)' : 'blur(5px)'
+          ctx.lineWidth = main ? 2 + r() * 3 : 6 + r() * 16
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
+      ctx.filter = 'none'
+      ctx.fillStyle = 'rgba(120,112,100,0.55)'
+      for (const v of [0, half]) {
+        ctx.fillRect(v, 0, 2, s)
+        ctx.fillRect(0, v, s, 2)
+      }
+    },
+    71,
+  )
+
 /** Clay pavers in running bond, as laid in the side passages. */
 const brickTexture = () =>
   canvas(
@@ -154,6 +196,8 @@ const TILE: Partial<Record<Mat, number>> = {
   plaster: 4,
   wood: 1.2,
   floorWood: 2,
+  marble: 2.4,
+  green: 1.1,
   glassTint: 14.4,
 }
 
@@ -167,16 +211,16 @@ function shopGlass(): THREE.MeshStandardMaterial {
     roughness: 0.015,
     metalness: 0.92,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.13,
     depthWrite: false,
-    envMapIntensity: 2,
+    envMapIntensity: 1.5,
     side: THREE.DoubleSide,
   })
   material.onBeforeCompile = (shader) => {
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `float slant = 1.0 - abs(dot(normalize(vViewPosition), normalize(normal)));
-      diffuseColor.a = mix(diffuseColor.a, 0.82, pow(slant, 1.7));
+      diffuseColor.a = mix(diffuseColor.a, 0.78, pow(slant, 2.4));
       #include <opaque_fragment>`,
     )
   }
@@ -223,6 +267,7 @@ export function materials(): Record<Mat, THREE.Material> {
     plaster: std({ map: flat(222, 0.025, 34, [1, 0.985, 0.95]), roughness: 0.95 }),
     wood: std({ map: woodTexture('#7d5637', 6, 41), roughness: 0.58 }),
     floorWood: std({ map: herringbone(), roughness: 0.42 }),
+    marble: std({ map: marbleTexture(), roughness: 0.12, envMapIntensity: 0.9 }),
     dark: std({ color: '#1d2023', roughness: 0.42, metalness: 0.45 }),
     bronze: std({ color: '#b08a52', roughness: 0.32, metalness: 0.85 }),
     glass: new THREE.MeshStandardMaterial({
@@ -246,7 +291,7 @@ export function materials(): Record<Mat, THREE.Material> {
     }),
     glow: new THREE.MeshBasicMaterial({ color: '#fff0cf', toneMapped: false }),
     paint: std({ vertexColors: true, roughness: 0.68 }),
-    green: std({ color: '#4f7440', roughness: 0.95, flatShading: true }),
+    green: std({ color: '#b9bd8d', roughness: 0.95 }),
   }
   // Photographs take over from the drawn textures once they arrive
   const photo = (mat: Mat, key: 'map' | 'normalMap', file: string) =>
@@ -258,6 +303,7 @@ export function materials(): Record<Mat, THREE.Material> {
       m[key] = t
       m.needsUpdate = true
     })
+  photo('green', 'map', '../trees/hedge.jpg')
   photo('floorWood', 'map', 'parquet.jpg')
   photo('floorWood', 'normalMap', 'parquet-normal.jpg')
   photo('wood', 'map', 'walnut.jpg')
@@ -337,6 +383,7 @@ export class Builder {
   round(shape: 'cyl' | 'cone' | 'ball', x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, mat: Mat, color?: string): this {
     const b = this.bucket(mat)
     const g = ROUND[shape]
+    const tile = TILE[mat] ?? 1
     const pos = g.getAttribute('position')
     const nor = g.getAttribute('normal')
     if (mat === 'paint') tint.set(color ?? '#cccccc')
@@ -346,7 +393,7 @@ export class Builder {
       const z = (z0 + z1) / 2 + pos.getZ(i) * (z1 - z0)
       b.pos.push(x, y, z)
       b.nor.push(nor.getX(i), nor.getY(i), nor.getZ(i))
-      b.uv.push(x, y + z)
+      b.uv.push(x / tile, (y + z) / tile)
       if (mat === 'paint') b.col.push(tint.r, tint.g, tint.b)
     }
     return this

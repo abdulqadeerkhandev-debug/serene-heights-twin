@@ -53,7 +53,7 @@ export const TOUR: TourStep[] = [
     title: 'Serene Heights, Main Boulevard, Gulberg III',
     text: () => `${FLOORS.length} levels on the supplied drawings: ${count('shop')} shops at the bottom, parking in the middle and ${count('residence')} homes at the top.`,
     seconds: 10,
-    enter: () => orbit(() => store().resetView()),
+    enter: () => orbit(() => store().showWhole()),
   },
   {
     title: 'The front',
@@ -128,7 +128,7 @@ export const TOUR: TourStep[] = [
     title: 'Now it is your turn',
     text: 'Click any floor to open it, walk into any shop or home, or leave your number and the sales team will call.',
     seconds: 14,
-    enter: () => orbit(() => store().resetView()),
+    enter: () => orbit(() => store().showWhole()),
   },
 ]
 

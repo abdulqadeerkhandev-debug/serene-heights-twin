@@ -1,31 +1,6 @@
 import { SoundButton } from './PlayPads'
-import { useEffect, useRef } from 'react'
-import {
-  ArrowUpRight,
-  Box,
-  Building2,
-  Camera,
-  Car,
-  Check,
-  Clapperboard,
-  Footprints,
-  ChevronRight,
-  Eye,
-  EyeOff,
-  Home,
-  Info,
-  Layers,
-  Lock,
-  Mail,
-  MessageSquareText,
-  Phone,
-  RotateCcw,
-  Ruler,
-  ScanEye,
-  TreePine,
-  Store,
-  X, Play,
-} from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowUpRight, Box, Building, Building2, Camera, Car, Check, ChevronRight, Clapperboard, Ellipsis, Eye, EyeOff, Footprints, Home, Info, Layers, Lock, Mail, MessageSquareText, PanelLeft, Phone, Play, RotateCcw, Ruler, ScanEye, Store, TreePine, X } from 'lucide-react'
 import {
   FLOORS,
   PROJECT,
@@ -269,6 +244,12 @@ const carPlace = (at: string | null): string => {
 export function StageToolbar() {
   const focusFront = useProjectStore((state) => state.focusFront)
   const resetView = useProjectStore((state) => state.resetView)
+  const showWhole = useProjectStore((state) => state.showWhole)
+  const panelsOpen = useProjectStore((state) => state.panelsOpen)
+  const toggleRails = useProjectStore((state) => state.toggleRails)
+  const surroundings = useProjectStore((state) => state.surroundings)
+  const toggleSurroundings = useProjectStore((state) => state.toggleSurroundings)
+  const [more, setMore] = useState(false)
   const stageView = useProjectStore((state) => state.stageView)
   const xray = useProjectStore((state) => state.xray)
   const cycleXray = useProjectStore((state) => state.cycleXray)
@@ -366,19 +347,46 @@ export function StageToolbar() {
           )}
           {features.drive && canRender3d && !driveMode && <TourButton />}
           {canRender3d && <TimeOfDay />}
-          {canRender3d && !driveMode && <SoundButton />}
-          {canRender3d && <CleanViewButton />}
-          {features.cameras && canRender3d && !driveMode && <CamerasButton />}
+          {!driveMode && (
+            <button type="button" className="tool-btn tool-btn--rails" aria-pressed={panelsOpen} onClick={toggleRails} title="Project facts and the list of levels">
+              <PanelLeft size={14} />
+              {panelsOpen ? 'Hide info' : 'Show info'}
+            </button>
+          )}
           {!driveMode && (
             <>
-              <button type="button" className="tool-btn" onClick={focusFront}>
-                <Camera size={14} />
-                Front elevation
-              </button>
               <button type="button" className="tool-btn" onClick={resetView}>
                 <RotateCcw size={14} />
                 Reset view
               </button>
+            </>
+          )}
+          {driveMode && canRender3d && <CleanViewButton />}
+          {!driveMode && (
+            <button type="button" className="tool-btn" aria-expanded={more} onClick={() => setMore(!more)} title="Other views, sound, cameras and surroundings">
+              <Ellipsis size={14} />
+              {more ? 'Less' : 'More'}
+            </button>
+          )}
+          {more && !driveMode && (
+            <>
+              <button type="button" className="tool-btn" onClick={showWhole}>
+                <Building size={14} />
+                Whole building
+              </button>
+              <button type="button" className="tool-btn" onClick={focusFront}>
+                <Camera size={14} />
+                Front elevation
+              </button>
+          {canRender3d && (
+            <button type="button" className={`tool-btn${surroundings ? ' is-active' : ''}`} aria-pressed={surroundings} onClick={toggleSurroundings} title="Neighbouring buildings and their names. They always show while you drive or walk.">
+              <Building2 size={14} />
+              Surroundings {surroundings ? 'on' : 'off'}
+            </button>
+          )}
+          {canRender3d && <SoundButton />}
+          {canRender3d && <CleanViewButton />}
+          {features.cameras && canRender3d && <CamerasButton />}
             </>
           )}
           <span className="orbit-hint">

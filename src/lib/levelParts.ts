@@ -47,6 +47,7 @@ export type Mat =
   | 'plaster'
   | 'wood'
   | 'floorWood'
+  | 'marble'
   | 'dark'
   | 'bronze'
   | 'glass'
@@ -82,6 +83,7 @@ export interface Part extends Rect {
 export type ItemName =
   | 'sofa' | 'bed' | 'diningTable' | 'curtain' | 'rug' | 'officeDesk' | 'officeChair' | 'armchair' | 'lounger' | 'coffeeTable'
   | 'plant' | 'plantTall' | 'diningChair' | 'tvUnit' | 'nightstand' | 'pendant' | 'shelf' | 'camera'
+  | 'horse' | 'bust' | 'chandelier' | 'vase' | 'vaseTall' | 'brassVase' | 'dummyA' | 'dummyB' | 'dummyC' | 'dummyD'
 
 /** A piece of furniture: feet on plan, metres up, turned so that it faces `yaw`. */
 export interface Item {
@@ -185,7 +187,7 @@ function build(index: number): LevelParts {
     for (const cz of [114.3, 142.5, 170.7, 198.9, 227.2, 252.3]) {
       put(box(19.7, 24.4, cz - 1.25, cz + 1.25), 0, top, 'concrete', { solid: true })
     }
-    for (const cz of [30, 58, 86, 114.3, 142.5, 170.7, 198.9, 227.2, 252.3]) {
+    for (const cz of HALL_COLUMNS) {
       put(box(69.6, 74.3, cz - 1.25, cz + 1.25), 0, top, 'concrete', { solid: true })
     }
   }
@@ -206,7 +208,7 @@ function build(index: number): LevelParts {
   }
 
   if (zone === 'shop') {
-    for (const bay of units) buildShop(index, bay, top, put, box)
+    for (const bay of units) buildShop(index, bay, top, put, box, (item) => items.push(item))
     buildAisle(index, units, put, box)
   } else if (zone === 'residence') {
     for (const bay of units) buildResidence(index, bay, top, put, box, (item) => items.push(item))
@@ -450,10 +452,7 @@ function buildFront(index: number, h: number, put: Put, box: BoxFn) {
     // The big shaped tree that stands in the middle slot in the renders.
     const L = { layer: 'shell' as const }
     put(box(40, 54, 243, 253), -3.2, -2.3, 'slab', L)
-    put(box(46, 48, 247, 249), -2.3, 2.6, 'wood', { ...L, shape: 'cyl' })
-    for (const [x, z, y, r] of [[47, 248, 2.2, 5.4], [42.5, 249, 1.1, 3.9], [51.6, 247, 0.9, 4.1], [48.5, 250.4, 3.8, 3.7], [44.6, 246, 3.1, 3.4]]) {
-      put(box(x - r, x + r, z - r, z + r), y, y + r * 0.42, 'green', { ...L, shape: 'ball' })
-    }
+    // The tree itself is drawn by `FacadePine` in Tower.tsx.
   }
   if (index === 8 || index === 11) {
     for (let i = 0; i < 9; i += 1) {
@@ -747,14 +746,27 @@ function addVoidRails(index: number, put: Put, box: BoxFn) {
 /* ------------------------------------------------------------------ */
 
 const DOOR_FT = 5
+/** Centres of the heavy inner columns on L01 and L02, along the hall. */
+const HALL_COLUMNS = [30, 58, 86, 114.3, 142.5, 170.7, 198.9, 227.2, 252.3]
 
 /** Where a unit's door onto the passage is, along z. */
 export function unitDoor(bay: UnitBay, index: number): [number, number] {
   const r = bay.rect
   const wide = r.x1 - r.x0 > 90
   const front = hasFrontVoid(index) && r.z1 > FRONT_VOID.z0 ? FRONT_VOID.z0 : r.z1
-  const mid = wide ? 47 : (r.z0 + front) / 2
+  // On the ground floor the hall ends where the entrance steps begin.
+  const last = index === STREET_INDEX ? Math.min(front, ENTRY_VOID.z0) : front
   const half = Math.min(DOOR_FT / 2, (front - r.z0) / 2 - 1)
+  let mid = wide ? 47 : (r.z0 + front) / 2
+  // On the first two levels a heavy column stands on this line every 28 feet:
+  // where one is in the way, the door moves along to the nearest clear stretch.
+  if (index <= STREET_INDEX && !wide) {
+    const free = (m: number) => m - half > r.z0 + 0.5 && m + half < last - 0.5 && HALL_COLUMNS.every((c) => Math.abs(m - c) > half + 1.25 + 0.3)
+    for (let step = 0; step < 14 && !free(mid); step += 0.25) {
+      const near = [mid - step, mid + step].find(free)
+      if (near !== undefined) mid = near
+    }
+  }
   return [mid - half, mid + half]
 }
 
@@ -800,7 +812,7 @@ function partyWalls(index: number, bay: UnitBay, top: number, put: Put, box: Box
   }
 }
 
-function buildShop(index: number, bay: UnitBay, top: number, put: Put, box: BoxFn) {
+function buildShop(index: number, bay: UnitBay, top: number, put: Put, box: BoxFn, place: Place) {
   partyWalls(index, bay, top, put, box, 'glass')
   const r = bay.rect
   const rear = index === 0 && r.x1 > 50 && r.x0 === 0
@@ -816,7 +828,21 @@ function buildShop(index: number, bay: UnitBay, top: number, put: Put, box: BoxF
     }
   }
   const pair = SHOP_PAIRS.find((p) => p.lower === bay.unit.id || p.upper === bay.unit.id)
-  furnishShop({ index, bay, top, put, pair, parts: unitParts(r, index) })
+  if (pair) {
+    // A brass portal round the doorway, its two glass leaves standing open
+    const [a, b] = unitDoor(bay, index)
+    const s = bay.side
+    const ix = s === -1 ? r.x1 : r.x0
+    const across = (from: number, to: number, z0: number, z1: number) => (s === -1 ? box(ix - to, ix - from, z0, z1) : box(ix + from, ix + to, z0, z1))
+    for (const z of [a - 0.42, b]) put(across(-0.42, 0.4, z, z + 0.42), 0, 2.62, 'bronze')
+    put(across(-0.42, 0.4, a - 0.42, b + 0.42), 2.4, 2.62, 'bronze')
+    for (const [z, h] of [[a + 0.06, a + 0.24], [b - 0.14, b - 0.32]]) {
+      put(across(0.4, 2.7, z, z + 0.08), 0.03, 2.36, 'glass')
+      put(across(2.3, 2.42, Math.min(z, h), Math.max(z, h)), 0.8, 1.5, 'bronze')
+    }
+    put(across(-3.6, -0.6, a + 0.2, b - 0.2), 0.024, 0.034, 'paint', { color: '#5a1f22', layer: 'inside' })
+  }
+  furnishShop({ index, bay, top, put, pair, place, door: unitDoor(bay, index), parts: unitParts(r, index) })
 }
 
 function buildResidence(index: number, bay: UnitBay, top: number, put: Put, box: BoxFn, place: Place) {

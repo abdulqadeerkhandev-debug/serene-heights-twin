@@ -134,13 +134,15 @@ export function lanesOn(index: number): Lane[] {
   return out
 }
 
-const [stepA, stepB] = ENTRY_STEPS.sides[1]
+const [left, right] = ENTRY_STEPS.sides.map(([a, b]) => wx((a + b) / 2))
 const OUTSIDE: Lane[] = [
   { axis: 'x', at: KERB_NEAR - 0.8, from: ROAD_WEST + 8, to: ROAD_EAST - 12, y: 0 },
-  { axis: 'x', at: FAR_WALK.from + 0.8, from: ROAD_WEST + 8, to: ROAD_EAST - 12, y: 0 },
-  { axis: 'x', at: FAR_WALK.to - 0.6, from: ROAD_WEST + 8, to: ROAD_EAST - 12, y: 0 },
   // Up the right-hand steps into the ground floor, and back out
-  { axis: 'z', at: wx((stepA + stepB) / 2), from: wz(224), to: KERB_NEAR - 1.6, y: 0 },
+  { axis: 'z', at: right, from: wz(224), to: KERB_NEAR - 1.6, y: 0 },
+  // Across the forecourt, and the left-hand steps
+  { axis: 'x', at: 20.9, from: -16.5, to: 16.5, y: 0 },
+  { axis: 'z', at: left, from: wz(224), to: KERB_NEAR - 1.6, y: 0 },
+  { axis: 'x', at: FAR_WALK.from + 0.8, from: ROAD_WEST + 8, to: ROAD_EAST - 12, y: 0 },
 ]
 
 const headcount = (index: number | null): number => {
@@ -471,3 +473,6 @@ export const crowd = new Crowd()
 
 /** Where the guard stands, between the booth and the way in. */
 export const GUARD = { x: BOOTH.x - 1.75, z: BOOTH.z + 0.1 }
+
+/** Cars on the near service road, filled in by `Traffic.tsx`; the guard salutes them. */
+export const serviceRoad: Array<{ x: number }> = []

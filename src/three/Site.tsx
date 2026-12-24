@@ -26,6 +26,7 @@ import { useCctv } from '../lib/cctv'
 import { onNight } from './dayNight'
 import { Builder } from './kit'
 import { Merged } from './Merged'
+import { datePalm, shadeTree, treeMaterials, type TreeShape } from './trees'
 
 /**
  * The plot and the boulevard in front of it, drawn from `street.ts`: a level
@@ -134,56 +135,12 @@ function buildSite() {
     b.box(l.x - 0.05, l.x + 0.05, 7.34, 7.44, z0, z0 + 2, 'dark')
     b.box(l.x - 0.14, l.x + 0.14, 7.26, 7.34, l.z + l.arm * 1.7 - 0.35, l.z + l.arm * 1.7 + 0.35, 'glow')
   }
-  // Tree trunks
-  for (const t of TREES) b.round('cyl', t.x - 0.13 * t.s, t.x + 0.13 * t.s, 0, 2.8 * t.s, t.z - 0.13 * t.s, t.z + 0.13 * t.s, 'paint', '#6a523b')
-  for (const p of PALMS) b.round('cone', p.x - 0.24, p.x + 0.24, 0, 7.4 * p.s, p.z - 0.24, p.z + 0.24, 'paint', '#7a624a')
   return b.build()
 }
 
-function canopyGeometry(): THREE.BufferGeometry {
-  // Overlapping lumps, pushed about a little so no two sides look the same.
-  const pos: number[] = []
-  for (const [x, y, z, r] of [[0, 3.6, 0, 1.6], [1.1, 3.1, 0.4, 1.1], [-1, 3.2, -0.5, 1.15], [0.2, 3.0, -1.1, 1.05], [-0.3, 3.05, 1.1, 1.1], [0.3, 4.5, 0.1, 1.05]]) {
-    const g = new THREE.IcosahedronGeometry(r, 2)
-    const p = g.getAttribute('position')
-    for (let i = 0; i < p.count; i += 1) {
-      const k = 1 + Math.sin(p.getX(i) * 9 + p.getY(i) * 7) * 0.06 + Math.cos(p.getZ(i) * 11) * 0.06
-      pos.push(x + p.getX(i) * k, y + p.getY(i) * k * 0.86, z + p.getZ(i) * k)
-    }
-  }
-  const out = new THREE.BufferGeometry()
-  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  out.computeVertexNormals()
-  return out
-}
+type Spots = ReadonlyArray<{ x: number; z: number; s: number }>
 
-function frondGeometry(): THREE.BufferGeometry {
-  const pos: number[] = []
-  const n = 15
-  for (let i = 0; i < n; i += 1) {
-    const a = (i / n) * Math.PI * 2 + (i % 2) * 0.2
-    const rise = 0.9 - (i % 3) * 0.45
-    const len = 2.7 + (i % 2) * 0.5
-    const cx = Math.cos(a)
-    const cz = Math.sin(a)
-    const at = (t: number, side: number, drop: number): [number, number, number] => {
-      const w = side * (0.34 * Math.sin(Math.PI * Math.min(1, t + 0.12)) + 0.02)
-      return [cx * len * t - cz * w, rise * t * 1.3 - t * t * 2.1 + drop, cz * len * t + cx * w]
-    }
-    for (let s = 0; s < 5; s += 1) {
-      const t0 = s / 5
-      const t1 = (s + 1) / 5
-      // Two leaves hinged on the rib
-      for (const side of [-1, 1]) pos.push(...at(t0, 0, 0.05), ...at(t1, 0, 0.05), ...at(t1, side, -0.12), ...at(t0, 0, 0.05), ...at(t1, side, -0.12), ...at(t0, side, -0.12))
-    }
-  }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
-  g.computeVertexNormals()
-  return g
-}
-
-function Scatter({ at, geometry, color, y = 0 }: { at: ReadonlyArray<{ x: number; z: number; s: number }>; geometry: THREE.BufferGeometry; color: string; y?: number }) {
+function Batch({ at, geometry, material, tone }: { at: Spots; geometry: THREE.BufferGeometry; material: THREE.Material; tone?: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null)
   useLayoutEffect(() => {
     const mesh = ref.current
@@ -193,19 +150,32 @@ function Scatter({ at, geometry, color, y = 0 }: { at: ReadonlyArray<{ x: number
     const up = new THREE.Vector3(0, 1, 0)
     const c = new THREE.Color()
     at.forEach((p, i) => {
-      m.compose(new THREE.Vector3(p.x, y * p.s, p.z), q.setFromAxisAngle(up, p.x * 1.7), new THREE.Vector3(p.s, p.s, p.s))
+      const wide = p.s * (0.94 + 0.14 * Math.abs(Math.sin(p.x * 5.3)))
+      m.compose(new THREE.Vector3(p.x, 0, p.z), q.setFromAxisAngle(up, p.x * 1.7 + p.z), new THREE.Vector3(wide, p.s, wide))
       mesh.setMatrixAt(i, m)
-      mesh.setColorAt(i, c.set(color).multiplyScalar(0.85 + 0.35 * Math.abs(Math.sin(p.x * 3.1 + p.z))))
+      // No two crowns quite the same green
+      if (tone) mesh.setColorAt(i, c.setHSL(0.19 + 0.05 * Math.sin(p.x * 2.3), 0.3, 0.78 + 0.12 * Math.sin(p.x * 3.1 + p.z)))
     })
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [at, color, y])
+  }, [at, tone])
+  return <instancedMesh ref={ref} args={[geometry, material, at.length]} castShadow receiveShadow={!tone} frustumCulled={false} raycast={() => null} />
+}
+
+function Trees({ at, shape, palm = false }: { at: Spots; shape: TreeShape; palm?: boolean }) {
+  const lib = treeMaterials()
   return (
-    <instancedMesh ref={ref} args={[geometry, undefined, at.length]} castShadow frustumCulled={false} raycast={() => null}>
-      <meshStandardMaterial roughness={0.95} side={THREE.DoubleSide} />
-    </instancedMesh>
+    <>
+      <Batch at={at} geometry={shape.wood} material={palm ? lib.palmBark : lib.bark} />
+      <Batch at={at} geometry={shape.leaves} material={palm ? lib.leaf.frond : lib.leaf.leaves} tone />
+    </>
   )
 }
+
+/** Trees near the building in full, the rest of the street with fewer, larger sprays. */
+const CLOSE = TREES.filter((t) => Math.abs(t.x) < 75)
+const GROVES: Spots[] = [CLOSE.filter((_, i) => i % 2 === 0), CLOSE.filter((_, i) => i % 2 === 1)]
+const DISTANT = TREES.filter((t) => Math.abs(t.x) >= 75)
 
 /** The pool of light each lamp column throws on the road after dark. */
 function LampPools() {
@@ -248,8 +218,7 @@ function LampPools() {
 export function Site() {
   const plain = useCctv((state) => state.on && state.view !== 'cameras')
   const items = useMemo(buildSite, [])
-  const canopy = useMemo(canopyGeometry, [])
-  const frond = useMemo(frondGeometry, [])
+  const shapes = useMemo(() => ({ near: [shadeTree(11, true), shadeTree(58, true)], far: shadeTree(23, false), palm: datePalm() }), [])
   // Open ground, with the tower's footprint cut out so Level 01 can be seen.
   const ground = useMemo(() => {
     const shape = new THREE.Shape([new THREE.Vector2(-1700, -1700), new THREE.Vector2(1700, -1700), new THREE.Vector2(1700, 1700), new THREE.Vector2(-1700, 1700)])
@@ -268,9 +237,12 @@ export function Site() {
       </mesh>
       <Merged items={items} />
       <LampPools />
-      <Scatter at={TREES} geometry={canopy} color="#557a42" />
-      {!plain && <Scatter at={CITY_TREES} geometry={canopy} color="#4f7340" />}
-      <Scatter at={PALMS} geometry={frond} color="#5e7f43" y={7.35} />
+      {GROVES.map((at, i) => (
+        <Trees key={i} at={at} shape={shapes.near[i]} />
+      ))}
+      <Trees at={DISTANT} shape={shapes.far} />
+      {!plain && <Trees at={CITY_TREES} shape={shapes.far} />}
+      <Trees at={PALMS} shape={shapes.palm} palm />
     </group>
   )
 }

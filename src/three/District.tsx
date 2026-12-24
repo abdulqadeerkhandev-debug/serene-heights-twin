@@ -1,3 +1,4 @@
+import { useNeighbours } from './neighbours'
 import { useEffect, useMemo } from 'react'
 import * as THREE from 'three'
 import { CBD_SIGN, CUTS, DECK, GARDEN, LANDMARKS, LAWNS, PARAPETS, UNDERPASS, UNDERPASS_LENGTH, underpassPoint, type Landmark } from '../lib/landmarks'
@@ -363,20 +364,21 @@ export function District() {
   )
   const { x, z, h } = CBD_SIGN
   const lane = (CUTS.south.x0 + CUTS.south.x1) / 2
+  const near = useNeighbours()
   return (
     <group>
       {built.walls.map(({ style, geometry }) => (
-        <mesh key={style} geometry={geometry} material={facade(style)} raycast={() => null} castShadow receiveShadow />
+        <mesh key={style} visible={near} geometry={geometry} material={facade(style)} raycast={() => null} castShadow receiveShadow />
       ))}
-      <mesh geometry={built.roof} material={roofMaterial} raycast={() => null} />
+      <mesh visible={near} geometry={built.roof} material={roofMaterial} raycast={() => null} />
       <Merged items={underpass} shadows={false} />
       {/* Boards face the traffic from both ends of the boulevard */}
       {plane(signs.cbd, 4.8, 3.6, [x - 0.5, h * 0.62, z], -Math.PI / 2, 'cbd-w')}
       {plane(signs.cbd, 4.8, 3.6, [x + 0.5, h * 0.62, z], Math.PI / 2, 'cbd-e')}
       {plane(signs.portal, 6.4, 0.6, [lane, -0.37, DECK.from - 0.03], Math.PI, 'portal-s')}
       {plane(signs.portal, 6.4, 0.6, [327.5, -0.37, DECK.to + 0.03], 0, 'portal-n')}
-      {plane(signs.mall, 16, 2.25, [122.5, 9.4, 14.2], 0, 'mall-f', true)}
-      {plane(signs.mall, 16, 2.25, [98.8, 9.4, -10], -Math.PI / 2, 'mall-w', true)}
+      {near && plane(signs.mall, 16, 2.25, [122.5, 9.4, 14.2], 0, 'mall-f', true)}
+      {near && plane(signs.mall, 16, 2.25, [98.8, 9.4, -10], -Math.PI / 2, 'mall-w', true)}
     </group>
   )
 }

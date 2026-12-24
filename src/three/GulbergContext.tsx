@@ -1,3 +1,4 @@
+import { useNeighbours } from './neighbours'
 import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
@@ -336,6 +337,8 @@ export function GulbergContext() {
     ...U_TURNS.map((turn) => ({ n: turn.name, ...uTurnPoint(turn, 0.5) })),
   ]
 
+  const near = useNeighbours()
+
   // Labels are page elements, so they have to be hidden behind the tower by hand.
   const tags = useRef(new Map<string, { node: HTMLElement; x: number; y: number; z: number }>())
   const tag = (key: string, x: number, y: number, z: number) => (node: HTMLElement | null) => {
@@ -352,7 +355,7 @@ export function GulbergContext() {
   return (
     <group>
       {massing.sides && (
-        <mesh geometry={massing.sides} frustumCulled={false}>
+        <mesh visible={near} geometry={massing.sides} frustumCulled={false}>
           <meshStandardMaterial
             ref={walls}
             map={facade}
@@ -366,7 +369,7 @@ export function GulbergContext() {
         </mesh>
       )}
       {massing.roofs && (
-        <mesh geometry={massing.roofs} frustumCulled={false}>
+        <mesh visible={near} geometry={massing.roofs} frustumCulled={false}>
           <meshStandardMaterial color="#b5ad9d" roughness={0.9} metalness={0.12} side={THREE.DoubleSide} />
         </mesh>
       )}
@@ -388,7 +391,7 @@ export function GulbergContext() {
         )
       })}
 
-      {labels.map((landmark) => (
+      {near && labels.map((landmark) => (
         <Html
           key={landmark.n}
           position={[landmark.x, landmark.y, landmark.z]}
@@ -403,7 +406,7 @@ export function GulbergContext() {
         </Html>
       ))}
 
-      {roadLabels.map((label) => (
+      {near && roadLabels.map((label) => (
         <Html
           key={label.n}
           position={[label.x, 2.2, label.z]}

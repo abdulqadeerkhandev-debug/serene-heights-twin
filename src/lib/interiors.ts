@@ -102,33 +102,17 @@ function cafeTable(L: Local, u: number, v: number, color: string) {
   chair(L, u + 2, v, color, 'u+')
 }
 
-function mannequin(L: Local, u: number, v: number, dress: string) {
-  L(u - 0.6, u + 0.6, v - 0.6, v + 0.6, 0, 0.06, 'paint', paint('#1c1c1c', false, 'cyl'))
-  L(u - 0.32, u + 0.32, v - 0.3, v + 0.3, 0.06, 0.95, 'paint', paint(dress, false, 'cone'))
-  L(u - 0.55, u + 0.55, v - 0.5, v + 0.5, 0.5, 1.02, 'paint', paint(dress, false, 'cone'))
-  L(u - 0.48, u + 0.48, v - 0.32, v + 0.32, 0.95, 1.5, 'paint', paint(dress, false, 'ball'))
-  L(u - 0.12, u + 0.12, v - 0.12, v + 0.12, 1.42, 1.6, 'paint', paint('#efe6d8', false, 'cyl'))
-  L(u - 0.27, u + 0.27, v - 0.3, v + 0.3, 1.55, 1.82, 'paint', paint('#efe6d8', false, 'ball'))
-}
-
-/** A white display figure standing at height `y`. */
-function figure(L: Local, u: number, v: number, y: number) {
-  const white = '#f7f5f0'
-  for (const s of [-0.16, 0.16]) L(u - 0.13, u + 0.13, v + s - 0.13, v + s + 0.13, y, y + 0.86, 'paint', paint(white, false, 'cyl'))
-  L(u - 0.32, u + 0.32, v - 0.42, v + 0.42, y + 0.78, y + 1.12, 'paint', paint(white, false, 'ball'))
-  L(u - 0.26, u + 0.26, v - 0.34, v + 0.34, y + 0.98, y + 1.5, 'paint', paint(white, false, 'ball'))
-  for (const s of [-0.52, 0.52]) L(u - 0.09, u + 0.09, v + s - 0.09, v + s + 0.09, y + 0.8, y + 1.42, 'paint', paint(white, false, 'cyl'))
-  L(u - 0.09, u + 0.09, v - 0.09, v + 0.09, y + 1.42, y + 1.6, 'paint', paint(white, false, 'cyl'))
-  L(u - 0.24, u + 0.24, v - 0.22, v + 0.22, y + 1.55, y + 1.84, 'paint', paint(white, false, 'ball'))
-}
-
 function rail(L: Local, u0: number, u1: number, v: number, seed: number) {
   L(u0, u1, v - 0.05, v + 0.05, 1.5, 1.54, 'bronze')
   L(u0, u0 + 0.1, v - 0.05, v + 0.05, 0, 1.54, 'bronze')
   L(u1 - 0.1, u1, v - 0.05, v + 0.05, 0, 1.54, 'bronze')
   const tones = ['#e8e1d3', '#3d4a45', '#8a6a4a', '#20262c', '#b7a489', '#6d2f2f']
   for (let u = u0 + 0.4, i = 0; u < u1 - 0.4; u += 0.42, i += 1) {
-    L(u, u + 0.26, v - 0.65, v + 0.65, 0.55, 1.46, 'paint', paint(tones[Math.floor(hash(seed + i) * tones.length)]))
+    const long = hash(seed + i * 3) > 0.6 ? 0.3 : 0.62
+    const tone = tones[Math.floor(hash(seed + i) * tones.length)]
+    // Narrow at the hanger, wider at the hem
+    L(u, u + 0.24, v - 0.72, v + 0.72, long, 1.3, 'paint', paint(tone, false, 'cone'))
+    L(u + 0.02, u + 0.22, v - 0.6, v + 0.6, 1.16, 1.44, 'paint', paint(tone, false, 'ball'))
   }
 }
 
@@ -158,6 +142,165 @@ function lamp(L: Local, u: number, v: number, y: number) {
   L(u - 0.42, u + 0.42, v - 0.42, v + 0.42, y + 0.26, y + 0.5, 'glow', { shape: 'cyl' })
 }
 
+const DUMMIES: ItemName[] = ['dummyB', 'dummyA', 'dummyC', 'dummyD']
+
+/* ------------------------------------------------------------------ */
+/* The two-storey sample shops on the boulevard corners                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Illustrative fit-out of the corner shops: white marble, brass, walnut and
+ * chandeliers, a café on the left and a fashion house on the right. `u` runs to
+ * the street window, `v` from the hall to the outside wall. The private stair
+ * and lift stand along the outside wall, so furniture keeps clear of both.
+ */
+function flagship({ L, stand, D, W, top, seed, cafe, upper, door }: {
+  L: Local
+  stand: Stand
+  D: number
+  W: number
+  top: number
+  seed: number
+  cafe: boolean
+  upper: boolean
+  door: [number, number]
+}) {
+  const disc = (u: number, v: number, r: number, y0: number, y1: number, mat: Mat, solid = false) => L(u - r, u + r, v - r, v + r, y0, y1, mat, { shape: 'cyl', solid })
+  // Upstairs the hall side is cut back by the open void
+  const v0 = upper ? 4.6 : 2.6
+  const vEnd = W - 2.6
+  const mid = upper ? 17 : 11.5
+
+  // Brass inlay in the marble round the window bay
+  for (const [a, b, c, d] of [[D - 13.2, D - 1.6, v0 - 1, v0 - 0.85], [D - 13.2, D - 1.6, vEnd + 0.85, vEnd + 1], [D - 1.75, D - 1.6, v0 - 1, vEnd + 1], [D - 13.2, D - 13.05, v0 - 1, vEnd + 1]]) L(a, b, c, d, 0.02, 0.024, 'bronze')
+
+  // Rear wall: walnut panels between brass ribs, lit from above
+  L(0.3, 0.55, 0.6, W - 0.6, 0, top - 0.3, 'wood')
+  for (let v = 0.8; v < W - 0.4; v += 3.6) L(0.55, 0.68, v, v + 0.12, 0, top - 0.3, 'bronze')
+  L(0.55, 0.75, 0.8, W - 0.8, top - 0.36, top - 0.3, 'glow')
+
+  // Chandeliers over the window bay and the middle of the room
+  stand('chandelier', D - 7.4, mid, 'u+', { y: top, s: 1.75 })
+  stand('chandelier', D * 0.42, upper ? 14 : 9, 'u+', { y: top, s: 1.5 })
+  // The light the crystal throws back from the ceiling rose
+  for (const [u, v] of [[D - 7.4, mid], [D * 0.42, upper ? 14 : 9]]) {
+    disc(u, v, 2.1, top - 0.05, top - 0.01, 'bronze')
+    disc(u, v, 1.9, top - 0.06, top - 0.05, 'glow')
+  }
+  stand('plantTall', D - 2.4, vEnd - 0.4, 'u+', { block: [0.8, 0.8] })
+
+  const pedestal = (u: number, v: number, h: number) => {
+    L(u - 0.75, u + 0.75, v - 0.75, v + 0.75, 0, 0.08, 'bronze')
+    L(u - 0.65, u + 0.65, v - 0.65, v + 0.65, 0.08, h - 0.05, 'marble', { solid: true })
+    L(u - 0.75, u + 0.75, v - 0.75, v + 0.75, h - 0.05, h, 'bronze')
+  }
+
+  if (cafe) {
+    // Marble bar with a brass kick and a lit back shelf
+    const [b0, b1] = [2.4, 14.6]
+    L(3.4, 5.4, b0, b1, 0, 1.04, 'marble', { solid: true })
+    L(3.3, 5.6, b0 - 0.1, b1 + 0.1, 1.04, 1.1, 'dark')
+    L(5.4, 5.46, b0, b1, 0.06, 0.12, 'bronze')
+    for (let v = b0 + 0.5; v < b1; v += 0.8) L(5.4, 5.45, v, v + 0.1, 0.16, 0.98, 'bronze')
+    for (const y of [1.15, 1.6, 2.05]) {
+      L(0.68, 1.5, b0, b1, y, y + 0.04, 'bronze')
+      L(0.7, 0.76, b0, b1, y + 0.05, y + 0.4, 'glow')
+      for (let v = b0 + 0.3, k = 0; v < b1 - 0.2; v += 0.42, k += 1) {
+        const tall = 0.16 + hash(seed + k + y * 7) * 0.16
+        const tone = ['#5b2f1c', '#20382b', '#c79a4b', '#e9e2d4', '#7c1f22'][Math.floor(hash(seed * 3 + k + y) * 5)]
+        L(1, 1.26, v, v + 0.26, y + 0.04, y + 0.04 + tall * 0.7, 'paint', paint(tone, false, 'cyl'))
+        L(1.08, 1.18, v + 0.08, v + 0.18, y + 0.04 + tall * 0.7, y + 0.04 + tall, 'paint', paint(tone, false, 'cyl'))
+      }
+    }
+    // Espresso machine, and cakes under glass
+    L(3.8, 5, 4, 6.6, 1.1, 1.52, 'bronze')
+    L(3.9, 4.9, 4.2, 6.4, 1.52, 1.6, 'dark')
+    for (const v of [4.7, 5.8]) L(5, 5.2, v, v + 0.24, 1.2, 1.34, 'dark')
+    L(3.7, 5.2, 8.6, 12.6, 1.1, 1.5, 'glass')
+    for (let v = 9.1, k = 0; v < 12.3; v += 0.8, k += 1) disc(4.45, v, 0.28, 1.12, 1.24, 'paint')
+    for (const v of [4.2, 8.4, 12.6]) stand('pendant', 4.4, v, 'u+', { y: 2.3, s: 0.7 })
+    // The marble horse in the window
+    const hu = D - 7.4
+    disc(hu, mid, 2.5, 0, 0.14, 'marble', true)
+    disc(hu, mid, 2.3, 0.14, 0.18, 'glow')
+    disc(hu, mid, 2.15, 0.18, 0.5, 'marble')
+    disc(hu, mid, 2.2, 0.5, 0.54, 'bronze')
+    stand('horse', hu, mid, 'v-', { y: 0.54, s: 6.6 })
+    // Marble tables with real chairs
+    const table = (u: number, v: number, way: 'u' | 'v') => {
+      disc(u, v, 1.35, 0.72, 0.76, 'marble')
+      disc(u, v, 1.4, 0.7, 0.72, 'bronze')
+      disc(u, v, 0.12, 0.05, 0.7, 'bronze')
+      disc(u, v, 0.75, 0.02, 0.05, 'bronze')
+      L(u - 0.7, u + 0.7, v - 0.7, v + 0.7, 0, 0.7, 'paint', { solid: true, hidden: true })
+      stand('vase', u, v, 'u+', { y: 0.76, s: 0.5 })
+      for (const s of [-1, 1] as const) {
+        disc(u + 0.55 * s, v + 0.5 * s, 0.14, 0.76, 0.83, 'paint')
+        if (way === 'u') stand('diningChair', u + s * 2.1, v, s > 0 ? 'u-' : 'u+', { block: [0.6, 0.6] })
+        else stand('diningChair', u, v + s * 2.1, s > 0 ? 'v-' : 'v+', { block: [0.6, 0.6] })
+      }
+    }
+    table(D - 4.6, v0 + 1.6, 'u')
+    table(D - 11.6, v0 + 1.6, 'u')
+    if (upper) for (const u of [D - 4.6, D - 11.6]) table(u, vEnd - 6, 'u')
+    // A velvet corner by the hall
+    const s0 = Math.max(door[1] + 7.5, 30)
+    if (!upper) {
+      stand('rug', s0 + 1.6, 6.6, 'u+', { s: 1.1 })
+      stand('sofa', s0 + 1.6, 3, 'v+', { block: [4, 1.6] })
+      stand('coffeeTable', s0 + 1.6, 7.2, 'u+', { block: [1.3, 1.3] })
+      stand('brassVase', s0 + 1.6, 7.2, 'u+', { y: 0.46, s: 0.7 })
+    } else {
+      stand('rug', 25, 16, 'v+', { s: 1.2 })
+      stand('sofa', 25, 20, 'v-', { block: [4, 1.6] })
+      stand('coffeeTable', 25, 16, 'u+', { block: [1.3, 1.3] })
+      for (const u of [23, 27]) stand('armchair', u, 11.8, 'v+', { block: [1.2, 1.2] })
+    }
+    return
+  }
+
+  // Fashion house. Window: dressed figures on stepped marble, lit from beneath
+  const w = D - 7
+  for (const [du, dv, r, y] of [[0, 0, 4, 0.16], [0.4, 0, 2.7, 0.42]] as const) {
+    disc(w + du, mid + dv, r, y === 0.16 ? 0 : 0.2, y, 'marble', y === 0.16)
+    disc(w + du, mid + dv, r + 0.06, y - 0.01, y + 0.02, 'bronze')
+  }
+  disc(w + 0.4, mid, 2.85, 0.18, 0.2, 'glow')
+  for (const [k, du, dv, y] of [[0, 0.9, -1.4, 0.44], [1, 0.9, 1.4, 0.44], [2, -1.3, 0, 0.44], [3, 0.6, 3.5, 0.18], [0, 0.4, -3.5, 0.18]] as const) stand(DUMMIES[(k + (upper ? 1 : 0)) % 4], w + du, mid + dv, 'u+', { y })
+  pedestal(D - 2.8, v0 + 0.4, 1.05)
+  stand('bust', D - 2.8, v0 + 0.4, 'u+', { y: 1.05 })
+  // Brass rails of clothes along the rear wall, bags on lit shelves over them
+  for (const v of upper ? [5, 13, 21] : [3, 9.6]) {
+    for (const y of [1.75, 2.2]) {
+      L(0.68, 1.7, v, v + 5, y, y + 0.05, 'marble')
+      L(0.7, 0.76, v, v + 5, y + 0.06, y + 0.38, 'glow')
+      for (let q = v + 0.4, k = 0; q < v + 4.4; q += 1.05, k += 1) {
+        const tone = ['#7a2f2a', '#20242a', '#c9a46a', '#e7dfd0', '#44563f'][Math.floor(hash(seed + k * 3 + y * 11 + v) * 5)]
+        L(0.95, 1.4, q, q + 0.7, y + 0.05, y + 0.26, 'paint', paint(tone))
+        L(1.12, 1.22, q + 0.16, q + 0.54, y + 0.26, y + 0.36, 'bronze')
+      }
+    }
+    L(1.6, 1.68, v, v + 5, 1.52, 1.56, 'bronze')
+    const tones = ['#e8e1d3', '#3d4a45', '#8a6a4a', '#20262c', '#b7a489', '#6d2f2f']
+    for (let q = v + 0.3, k = 0; q < v + 4.8; q += 0.4, k += 1) L(1, 2.2, q, q + 0.24, hash(k + v) > 0.5 ? 0.35 : 0.62, 1.5, 'paint', paint(tones[Math.floor(hash(seed + k + v) * 6)], false, 'cone'))
+    L(0.8, 2.2, v, v + 5, 0, 0.3, 'marble', { solid: true })
+  }
+  // Marble counter with brass ribs
+  const c = upper ? 25 : 31.5
+  const cv = upper ? 20 : 3.4
+  L(c, c + 7, cv, cv + 2.2, 0, 1.0, 'marble', { solid: true })
+  L(c - 0.1, c + 7.1, cv - 0.1, cv + 2.3, 1.0, 1.05, 'dark')
+  for (let u = c + 0.4; u < c + 7; u += 0.8) L(u, u + 0.1, cv + 2.2, cv + 2.25, 0.06, 0.96, 'bronze')
+  stand('brassVase', c + 1, cv + 1, 'u+', { y: 1.05, s: 0.8 })
+  stand('vaseTall', c + 6.2, cv + 1, 'u+', { y: 1.05, s: 0.9 })
+  // Seats to wait in
+  const [au, av] = upper ? [24, 11] : [33.5, 12]
+  stand('rug', au, av, 'v+', { s: 1.05 })
+  stand('coffeeTable', au, av, 'u+', { block: [1.3, 1.3] })
+  stand('vase', au, av, 'u+', { y: 0.46, s: 0.7 })
+  for (const s of [-1, 1] as const) stand('armchair', au + s * 3.6, av, s > 0 ? 'u-' : 'u+', { block: [1.2, 1.2] })
+}
+
 /* ------------------------------------------------------------------ */
 /* Shops                                                                */
 /* ------------------------------------------------------------------ */
@@ -176,6 +319,8 @@ export function furnishShop({
   top,
   put,
   pair,
+  place,
+  door,
   parts,
 }: {
   index: number
@@ -183,6 +328,9 @@ export function furnishShop({
   top: number
   put: Put
   pair?: ShopPair
+  place: Place
+  /** The doorway onto the hall, along the sheet's z. */
+  door: [number, number]
   parts: Rect[]
 }) {
   const seed = seedOf(bay.unit.id)
@@ -201,13 +349,15 @@ export function furnishShop({
     // Leave the private stair and lift openings of a pair clear.
     const holes = pair && index === pair.lowerIndex + 1 ? [pair.stair, pair.lift.shaft] : []
     for (const piece of holes.length ? cut(part, holes) : [part]) {
-      if (kind === 'Café' || kind === 'Home' || pair) put(piece, 0.004, 0.02, 'floorWood', { layer: 'inside' })
+      if (pair) put(piece, 0.004, 0.02, 'marble', { layer: 'inside' })
+      else if (kind === 'Café' || kind === 'Home') put(piece, 0.004, 0.02, 'floorWood', { layer: 'inside' })
       else put(piece, 0.004, 0.02, 'paint', { layer: 'inside', color: floorTone[kind] })
     }
   }
   if (rear) return
 
   const L = localFrame(bay, put)
+  const stand = localItems(bay, L, place)
   const D = r.z1 - r.z0
   // The full-width anchor is entered from the rear; treat it as two halves.
   const W = wide ? 44 : r.x1 - r.x0
@@ -227,20 +377,16 @@ export function furnishShop({
     for (let v = v0 + 2.4; v < v1 - 1; v += 2.6) spot(u1, v)
     // A cove of light over the back half, seen through the glass
     L(2, D * 0.36, 2, W - 2, top - 0.07, top - 0.02, 'glow')
+    flagship({ L, stand, D, W, top, seed, cafe: kind === 'Café', upper: index > pair.lowerIndex, door: [door[0] - r.z0, door[1] - r.z0] })
+    return
   } else {
     // Ceiling: warm rectangle of light with a dark centre
     L(inset, D - inset, inset, inset + 0.4, top - 0.07, top - 0.02, 'glow')
     L(inset, D - inset, W - inset - 0.4, W - inset, top - 0.07, top - 0.02, 'glow')
   }
 
-  const clear = (u: number, v: number): boolean => {
-    if (!pair) return true
-    const z = r.z0 + u
-    return !(v > W - 10 && z > 203 && z < 245)
-  }
-
   // Back wall: panelling, and a lit logo panel (no real brand is claimed).
-  if (!pair) {
+  {
     L(0.6, D - 0.6, W - 0.7, W - 0.4, 0, top - 0.3, kind === 'Fashion' ? 'wood' : 'plaster')
     L(D / 2 - 3, D / 2 + 3, W - 0.85, W - 0.7, 1.9, 2.02, 'glow')
   }
@@ -253,49 +399,28 @@ export function furnishShop({
     L(0.3, 0.6, 4, Math.min(W - 11, 16), 1.3, 2.3, 'glow')
     L(1.3, 2.6, 5, 7, 1.1, 1.5, 'paint', paint('#2b2f33'))
     for (let u = 8; u < D - 3; u += 7.5) {
-      for (let v = 5; v < W - 3; v += 6.5) if (clear(u, v) && clear(u, v + 2)) cafeTable(L, u, v, green)
+      for (let v = 5; v < W - 3; v += 6.5) cafeTable(L, u, v, green)
     }
-    plant(L, D - 2, 2.2)
-    if (W > 20) plant(L, 5, W - 2.4)
-  } else if (pair) {
-    // White stepped plinth with a light line round it, and pale figures
-    const v = Math.min(8.4, W / 2)
-    const disc = (u: number, w: number, r: number, y0: number, y1: number, mat: Mat, o = {}) =>
-      L(u - r, u + r, w - r, w + r, y0, y1, mat, { shape: 'cyl', ...o })
-    const white = paint('#f3f1ec', true, 'cyl')
-    const u = D - 9
-    disc(u - 1.6, v + 0.6, 4, 0, 0.2, 'paint', white)
-    disc(u + 2, v - 0.8, 3.2, 0, 0.2, 'paint', white)
-    disc(u - 1, v + 0.3, 2.95, 0.2, 0.25, 'glow')
-    disc(u - 1, v + 0.3, 2.8, 0.25, 0.48, 'paint', white)
-    for (const [du, dv, y] of [[-1.8, 0.8, 0.48], [0, -0.6, 0.48], [2.6, -1.2, 0.2], [-3.9, 2, 0.2]]) figure(L, u + du, v + dv, y)
-    rail(L, 3, 9, 2.6, seed)
-    if (clear(5, 7)) rail(L, 3, 9, 7, seed + 7)
-    for (const [pu, pv] of [[D - 2.2, 2.2], [D - 2.2, W - 2.6], [D - 14.5, 2.2]]) if (clear(pu, pv)) plant(L, pu, pv, 1.7)
-    // Stone-framed mirror on the hall side
-    L(D - 16.5, D - 13.5, 0.7, 0.95, 0, 2.3, 'slab')
-    L(D - 15.8, D - 14.2, 0.95, 1, 0.3, 2.05, 'glassTint')
+    stand('plantTall', D - 2, 2.2, 'u+', { s: 0.9 })
   } else if (kind === 'Fashion') {
     rail(L, 3, Math.min(D / 2 - 3.4, 13), 2.4, seed)
     for (let v = 7; v < W - 4; v += 5.6) {
-      if (clear(3.6, v)) rail(L, 1.2, 5.6, v, seed + v)
-      if (clear(D - 4, v)) rail(L, D - 6, D - 1.4, v, seed + v * 3)
+      rail(L, 1.2, 5.6, v, seed + v)
+      rail(L, D - 6, D - 1.4, v, seed + v * 3)
     }
     // Centre table with folded stock
     const c = D / 2
-    if (clear(c, W * 0.45)) {
+    {
       L(c - 2.6, c + 2.6, W * 0.42, W * 0.42 + 3, 0, 0.8, 'paint', paint('#ece6da', true))
       for (let i = 0; i < 6; i += 1) {
         L(c - 2.2 + i * 0.78, c - 1.6 + i * 0.78, W * 0.42 + 0.5, W * 0.42 + 2.3, 0.8, 0.95, 'paint', paint(['#36506a', '#c9b48f', '#7c3b3b', '#e9e4da', '#4d5b4e', '#2a2a2e'][i]))
       }
     }
-    const dresses = ['#1d3a4a', '#a23b3b', '#e9dfcb', '#2a2a2e', '#7a5c86']
-    for (let i = 0; i < 4; i += 1) {
-      const u = D - 3 - i * 2.2
-      if (u > D / 2 + 3) mannequin(L, u, 2.4, dresses[(seed + i) % dresses.length])
-    }
-    if (pair) for (let i = 0; i < 4; i += 1) mannequin(L, D - 3, 6 + i * 3.4, dresses[(seed + i + 1) % dresses.length])
-    if (clear(D * 0.72, W * 0.66)) L(D * 0.64, D * 0.84, W * 0.66, W * 0.66 + 2.4, 0, 1.0, 'wood', { solid: true })
+    DUMMIES.slice(0, 2 + (seed % 2)).forEach((_, k) => {
+      const u = D - 3 - k * 2.6
+      if (u > D / 2 + 3) stand(DUMMIES[(seed + k) % 4], u, 2.4, 'v-')
+    })
+    L(D * 0.64, D * 0.84, W * 0.66, W * 0.66 + 2.4, 0, 1.0, 'wood', { solid: true })
   } else if (kind === 'Jewellery') {
     for (const u of [2, D - 4.4]) {
       L(u, u + 2.4, 4, W - 5, 0, 0.86, 'dark', { solid: true })
@@ -307,7 +432,8 @@ export function furnishShop({
     L(c - 2.3, c + 2.3, W * 0.5 + 0.1, W * 0.5 + 2.3, 0.86, 1.08, 'glass')
     chair(L, c - 1.4, W * 0.5 - 1.8, '#7d6a4b', 'v-')
     chair(L, c + 1.4, W * 0.5 - 1.8, '#7d6a4b', 'v-')
-    plant(L, 2.2, 2.2)
+    stand('bust', c, W * 0.5 + 1.2, 'v-', { y: 1.08, s: 0.8 })
+    stand('plant', 2.2, 2.2, 'u+')
   } else if (kind === 'Electronics') {
     for (let v = 6; v < W - 5; v += 7) {
       L(4, D - 4, v, v + 2.6, 0.72, 0.8, 'floorWood', { solid: true })

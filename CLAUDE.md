@@ -127,6 +127,12 @@ docs/  WHAT-WE-NEED (open requests), BUSINESS-GUIDE, ADMIN-CONTROL, COMPETITIVE-
 - **Driving and walking:** `playSim.ts` (three-free) with `ground.ts` and `lifts.ts`; `Player.tsx`
   owns the camera. See `docs/RAMP-AND-MASSING.md`.
 - **X-ray** opens one floor (`OpenFloor` in `Xray.tsx`); it must not move the camera.
+- **Doors on L01 and L02:** `unitDoor` slides a door along to clear the heavy hall columns (`HALL_COLUMNS`); on G it must also stay behind the entrance steps.
+- **Corner shops:** `flagship()` in `interiors.ts` (illustrative). Their furniture also shows from the street (`front` in `Furniture.tsx`); figures and statues are in `decor.glb`.
+- **Trees:** `src/three/trees.ts` builds them; textures in `public/assets/trees`. The facade pine is `FacadePine` in `Tower.tsx`.
+- **Guard:** greets once per arrival (`guardGreets`) and salutes the visitor's car and service-road traffic (`serviceRoad`); the arm is posed over the idle clip by `saluteArm`.
+- **Opening view:** camera goal `entrance` (`doorPose` in `Scene.tsx`); `resetView` returns to it, `showWhole` gives the old three-quarter view. Side panels start
+  closed (`panelsWanted`), and `useNeighbours` hides nearby buildings and labels until asked for, or while driving. People also walk here (`WATCHING` in `People.tsx`).
 - **Clicks:** a click on the building calls `viewFloor` (opens the floor, `xray: 'floor'`, rails away through
   `panelsOpen`); a second click, a unit, or Details brings the cards back. `pureView` hides everything else.
 - **Leaving the car:** use `leaveDrive`, not `stopDrive`. Inside the tower it puts the driver on foot beside the car.
