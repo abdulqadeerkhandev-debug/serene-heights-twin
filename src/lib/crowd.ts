@@ -1,6 +1,7 @@
 import { FLOORS, INITIAL_UNITS } from '../data/project'
 import { ENTRY_STEPS } from './entrance'
 import { BOOTH, WALK_PROBES, overlapAt, surfaceAt, type Probe } from './ground'
+import { liftFront, liftStates } from './lifts'
 import { FAR_WALK, KERB_NEAR, ROAD_EAST, ROAD_WEST } from './street'
 import { PLATE_D, PLATE_W, STACK, layoutBays, wx, wz } from './towerLayout'
 
@@ -38,7 +39,17 @@ export interface Walker {
   dir: 1 | -1
   rest: number
   next: number
+  /** Sideways place, metres from the middle of the lane, and where they are heading. */
+  lat: number
+  aside: number
+  /** Seconds they have had no way on. */
   held: number
+  /** The same, but not forgotten on turning round. */
+  boxed: number
+  /** Seconds left of standing still to talk to the visitor. */
+  talk: number
+  /** Standing by the lift doors, waiting. */
+  waiting: boolean
 }
 
 /** Somebody or something people give way to. */
@@ -48,6 +59,24 @@ export interface Body {
   z: number
   heading: number
   car: boolean
+  /** m/s, negative in reverse. */
+  speed?: number
+}
+
+/** Half the length and width of the visitor's car, mirrors included. */
+export const CAR_BOX = { along: 2.6, across: 1.05 }
+
+/** Distance from a point to the car's body; negative inside it. `sweep` stretches it the way it is going. */
+export function carGap(car: Body, x: number, z: number, sweep = 0): number {
+  const sin = Math.sin(car.heading)
+  const cos = Math.cos(car.heading)
+  const dx = x - car.x
+  const dz = z - car.z
+  const along = dx * sin + dz * cos
+  const across = Math.abs(dx * cos - dz * sin)
+  const a = Math.max(along - CAR_BOX.along - Math.max(0, sweep), -along - CAR_BOX.along - Math.max(0, -sweep))
+  const b = across - CAR_BOX.across
+  return a > 0 && b > 0 ? Math.hypot(a, b) : Math.max(a, b)
 }
 
 const ROOM: Probe[] = [{ along: 0, r: 0.62 }]
@@ -120,11 +149,17 @@ const headcount = (index: number | null): number => {
   return zone === 'shop' ? 7 : zone === 'residence' ? 2 : zone === 'parking' ? 3 : 4
 }
 
+/** The ground a car will cover in the next second and a half. */
+const sweepOf = (car: Body): number => Math.max(-9, Math.min(16, (car.speed ?? 0) * 1.5))
+
+/** Sideways choices when something is in the way, nearest first. */
+const ASIDE = [0, 0.7, -0.7, 1.3, -1.3, 1.9, -1.9, 2.6, -2.6, 3.4, -3.4]
+
 export class Crowd {
   walkers: Walker[] = PEOPLE.map((name, i) => ({
     name, show: false, x: 0, y: 0, z: 0, yaw: 0, walking: false,
     pace: (WOMEN.includes(name) ? 1.18 : 1.3) + (i % 3) * 0.07,
-    lane: null, dir: i % 2 ? 1 : -1, rest: 0, next: 6 + i * 2.3, held: 0,
+    lane: null, dir: i % 2 ? 1 : -1, rest: 0, next: 6 + i * 2.3, lat: 0, aside: 0, held: 0, boxed: 0, talk: 0, waiting: false,
   }))
   private index: number | null | undefined = undefined
   private rand: () => number
@@ -141,19 +176,43 @@ export class Crowd {
       const n = headcount(index)
       this.walkers.forEach((w, i) => {
         w.lane = i < n && lanes.length > 0 ? lanes[i % lanes.length] : null
-        w.show = false
-        w.rest = 0
+        Object.assign(w, { show: false, rest: 0, talk: 0, aside: 0, held: 0, boxed: 0, waiting: false })
+        if (i === 1 && index !== null && this.queue(w, index, you)) return
         if (w.lane) this.place(w, you, true)
       })
     }
-    for (const w of this.walkers) this.move(w, dt, you, parked)
+    const cars = you.car ? [you] : parked ? [parked] : []
+    for (const w of this.walkers) {
+      this.move(w, dt, you, cars)
+      if (w.show) for (const car of cars) this.keepOff(w, car)
+    }
+  }
+
+  /** Stand beside the doors of a lift that stops here. */
+  private queue(w: Walker, index: number, you: Body): boolean {
+    const y = STACK[index].y
+    for (const lift of liftStates) {
+      if (!lift.def.stops.includes(index)) continue
+      const p = liftFront(lift.def)
+      const face = lift.def.door === '+z' ? Math.PI : lift.def.door === '+x' ? -Math.PI / 2 : Math.PI / 2
+      for (const side of [1.25, -1.25, 1.6, -1.6]) {
+        const x = p.x + Math.cos(face) * side
+        const z = p.z - Math.sin(face) * side
+        if (!clear(x, y, z, WALK_PROBES) || Math.hypot(x - you.x, z - you.z) < 1.2) continue
+        Object.assign(w, { x, y, z, yaw: face, show: true, walking: false, waiting: true, lane: null })
+        return true
+      }
+    }
+    return false
+  }
+
+  private at(lane: Lane, s: number, lat: number): { x: number; z: number } {
+    return lane.axis === 'x' ? { x: s, z: lane.at + lat } : { x: lane.at + lat, z: s }
   }
 
   /** A little to the left of the line, so people coming the other way pass. */
-  private point(w: Walker, s: number): { x: number; z: number } {
-    const lane = w.lane!
-    const side = 0.3 * w.dir
-    return lane.axis === 'x' ? { x: s, z: lane.at - side } : { x: lane.at + side, z: s }
+  private side(w: Walker): number {
+    return w.lane!.axis === 'x' ? -0.3 * w.dir : 0.3 * w.dir
   }
 
   private span(lane: Lane, you: Body): [number, number] {
@@ -170,11 +229,13 @@ export class Crowd {
     for (let tries = 0; tries < 14; tries += 1) {
       // Arriving walkers start at the far end, not in front of the visitor.
       const u = first || lane.axis === 'z' || this.index !== null ? this.rand() : this.rand() < 0.5 ? this.rand() * 0.12 : 1 - this.rand() * 0.12
-      const p = this.point(w, a + (b - a) * u)
+      const lat = this.side(w)
+      const p = this.at(lane, a + (b - a) * u, lat)
       const y = surfaceAt(p.x, p.z, lane.y)
       if (y === null || overlapAt(p.x, y, p.z, 0, WALK_PROBES) > 0.01) continue
-      if (Math.hypot(p.x - you.x, p.z - you.z) < (first ? 4 : 14)) continue
-      Object.assign(w, { x: p.x, y, z: p.z, show: true, walking: true, held: 0 })
+      if (Math.hypot(p.x - you.x, p.z - you.z) < (first ? (you.car ? 9 : 4) : 14)) continue
+      if (you.car && carGap(you, p.x, p.z, sweepOf(you)) < 1) continue
+      Object.assign(w, { x: p.x, y, z: p.z, show: true, walking: true, held: 0, lat, aside: 0 })
       w.yaw = this.course(w)
       return
     }
@@ -184,7 +245,41 @@ export class Crowd {
     return w.lane!.axis === 'x' ? (w.dir * Math.PI) / 2 : w.dir > 0 ? 0 : Math.PI
   }
 
-  private move(w: Walker, dt: number, you: Body, parked: Body | null): void {
+  private face(w: Walker, want: number, rate: number): void {
+    const off = Math.atan2(Math.sin(want - w.yaw), Math.cos(want - w.yaw))
+    w.yaw += Math.sign(off) * Math.min(Math.abs(off), rate)
+  }
+
+  /** Is this spot free of walls, and of where the visitor and the cars are or will be? */
+  private open(w: Walker, x: number, z: number, you: Body, cars: Body[], margin: number): boolean {
+    const y = surfaceAt(x, z, w.y)
+    if (y === null || Math.abs(y - w.y) > 0.9 || overlapAt(x, y, z, 0, WALK_PROBES) > 0.02) return false
+    for (const car of cars) if (Math.abs(car.y - w.y) < 1.8 && carGap(car, x, z, sweepOf(car)) < margin) return false
+    return you.car || Math.abs(you.y - w.y) > 1.6 || Math.hypot(you.x - x, you.z - z) > 0.85
+  }
+
+  /** Can they get along at this sideways place for the next few steps? */
+  private way(w: Walker, s: number, lat: number, you: Body, cars: Body[]): boolean {
+    for (const ahead of [0.7, 1.4, 2.2, 3, 4]) {
+      const to = s + w.dir * ahead
+      if ((to - (w.dir > 0 ? w.lane!.to : w.lane!.from)) * w.dir > 0) break
+      // They cross over as they go, not all at once.
+      const k = Math.min(1, (ahead * 1.1) / (Math.abs(lat - w.lat) || 1))
+      const p = this.at(w.lane!, to, w.lat + (lat - w.lat) * k)
+      if (!this.open(w, p.x, p.z, you, cars, 0.45)) return false
+    }
+    return true
+  }
+
+  private move(w: Walker, dt: number, you: Body, cars: Body[]): void {
+    const chat = w.talk > 0
+    if (chat) w.talk -= dt
+    if (w.waiting) {
+      w.walking = false
+      if (chat) this.face(w, Math.atan2(you.x - w.x, you.z - w.z), 3 * dt)
+      else this.face(w, this.doorway(w), 2 * dt)
+      return
+    }
     if (!w.lane) return
     const [a, b] = this.span(w.lane, you)
     const s = w.lane.axis === 'x' ? w.x : w.z
@@ -196,31 +291,44 @@ export class Crowd {
       return
     }
     w.walking = false
-    const fx = Math.sin(w.yaw)
-    const fz = Math.cos(w.yaw)
-    for (const o of parked ? [you, parked] : [you]) {
-      if (Math.abs(o.y - w.y) > 1.6) continue
-      const dx = o.x - w.x
-      const dz = o.z - w.z
-      const d = Math.hypot(dx, dz)
-      const ahead = dx * fx + dz * fz
-      const beside = Math.abs(dx * fz - dz * fx)
-      if (o.car && d < 2.5) {
-        // Never under a car: they turn up again somewhere else.
-        w.show = false
-        w.next = 3
+    const danger = cars.some((car) => Math.abs(car.y - w.y) < 1.8 && Math.abs(car.speed ?? 0) > 0.3 && carGap(car, w.x, w.z, sweepOf(car)) < 0.45)
+    if (chat && !danger) {
+      this.face(w, Math.atan2(you.x - w.x, you.z - w.z), 4 * dt)
+      return
+    }
+    const home = this.side(w)
+    const busy = danger || cars.some((c) => Math.abs(c.y - w.y) < 1.8 && carGap(c, w.x, w.z, sweepOf(c)) < 5.5) || (!you.car && Math.abs(you.y - w.y) < 1.6 && Math.hypot(you.x - w.x, you.z - w.z) < 5)
+    let along = 1
+    if (danger) {
+      // In the way of a moving car: straight to the nearest side that is free.
+      const out = ASIDE.map((d) => w.lat + d).filter((lat) => {
+        const p = this.at(w.lane!, s, lat)
+        const half = this.at(w.lane!, s, (lat + w.lat) / 2)
+        return this.open(w, p.x, p.z, you, cars, 0.5) && surfaceAt(half.x, half.z, w.y) !== null && overlapAt(half.x, w.y, half.z, 0, WALK_PROBES) < 0.02
+      })[0]
+      if (out !== undefined) {
+        w.aside = out - home
+        along = 0.25
+      } else {
+        along = this.way(w, s, w.lat, you, cars) ? 1.5 : -1.2
+        w.boxed += dt
+      }
+      w.rest = 0
+    } else if (busy) {
+      const pick = ASIDE.find((d) => this.way(w, s, home + d, you, cars))
+      if (pick === undefined) {
+        // No way past just now: wait a moment, then go back.
+        w.held += dt
+        w.boxed += dt
+        if (w.boxed > 2.4) this.leave(w, you, cars)
+        else if (w.held > 1.1) this.turn(w)
         return
       }
-      if (d < (o.car ? 6.5 : 1.7) && (ahead > 0 || (o.car && d < 4)) && beside < (o.car ? 3.4 : 0.9)) {
-        w.held += dt
-        if (w.held > 3.5) this.turn(w)
-        else return
-      }
-    }
-    // Swing round at the ends rather than flip.
-    const want = this.course(w)
-    const off = Math.atan2(Math.sin(want - w.yaw), Math.cos(want - w.yaw))
-    w.yaw += Math.sign(off) * Math.min(Math.abs(off), 2.6 * dt)
+      w.aside = pick
+    } else w.aside = 0
+    w.held = Math.max(0, w.held - dt)
+    w.boxed = Math.max(0, w.boxed - dt * 0.4)
+
     if (w.rest > 0) {
       w.rest -= dt
       return
@@ -228,36 +336,129 @@ export class Crowd {
     w.next -= dt
     if (w.next <= 0) {
       w.next = 9 + this.rand() * 16
-      if (this.rand() < 0.45) {
-        w.rest = 2 + this.rand() * 4
+      if (!busy && this.rand() < 0.4) {
+        w.rest = 2 + this.rand() * 3
         return
       }
     }
     // Nose to tail: the one behind waits.
-    for (const o of this.walkers) {
-      if (o === w || !o.show || o.lane !== w.lane || o.dir !== w.dir) continue
+    if (!danger) for (const o of this.walkers) {
+      if (o === w || !o.show || o.lane !== w.lane || o.dir !== w.dir || Math.abs(o.lat - w.lat) > 0.6) continue
       const gap = ((w.lane.axis === 'x' ? o.x : o.z) - s) * w.dir
       if (gap > 0 && gap < 1.1) return
     }
     w.walking = true
-    if (Math.abs(off) > 0.9) return
-    const to = s + w.dir * w.pace * dt
-    const line = this.point(w, to)
-    // Ease back on to the walker's own side after a turn.
-    const p = w.lane.axis === 'x' ? { x: to, z: w.z + (line.z - w.z) * Math.min(1, dt * 1.6) } : { x: w.x + (line.x - w.x) * Math.min(1, dt * 1.6), z: to }
+    const goal = home + w.aside
+    const drift = Math.sign(goal - w.lat) * Math.min(Math.abs(goal - w.lat), (danger ? 2.6 : 0.95) * dt)
+    // Swing round at the ends rather than flip, and lean into a side-step.
+    const go = w.dir * w.pace * along
+    const want = w.lane.axis === 'x' ? Math.atan2(go, drift / dt) : Math.atan2(drift / dt, go)
+    this.face(w, want, (danger ? 9 : 3.4) * dt)
+    const off = Math.atan2(Math.sin(this.course(w) - w.yaw), Math.cos(this.course(w) - w.yaw))
+    const to = s + (danger || Math.abs(off) < 1.3 ? go * dt : 0)
+    const p = this.at(w.lane, to, w.lat + drift)
     const y = surfaceAt(p.x, p.z, w.y)
     const end = (to - (w.dir > 0 ? w.lane.to : w.lane.from)) * w.dir > 0
-    if (end || y === null || Math.abs(y - w.y) > 0.4 || overlapAt(p.x + fx * 0.4, y, p.z + fz * 0.4, 0, WALK_PROBES) > 0.02) {
-      this.turn(w)
+    if (end || y === null || Math.abs(y - w.y) > 0.4 || overlapAt(p.x, y, p.z, 0, WALK_PROBES) > 0.02) {
+      if (!danger) this.turn(w)
       return
     }
     Object.assign(w, { x: p.x, y, z: p.z })
-    w.held = Math.max(0, w.held - dt)
+    w.lat += drift
+  }
+
+  private doorway(w: Walker): number {
+    let best = w.yaw
+    let bestD = Infinity
+    for (const { def } of liftStates) {
+      const p = liftFront(def)
+      const d = Math.hypot(p.x - w.x, p.z - w.z)
+      if (d < bestD) {
+        bestD = d
+        best = def.door === '+z' ? Math.PI : def.door === '+x' ? -Math.PI / 2 : Math.PI / 2
+      }
+    }
+    return best
+  }
+
+  /** After the car has moved: nobody may be left touching it. */
+  guard(car: Body): void {
+    for (const w of this.walkers) if (w.show) this.keepOff(w, car)
+  }
+
+  /** Last resort: nobody is ever left touching a car. */
+  private keepOff(w: Walker, car: Body): void {
+    if (Math.abs(car.y - w.y) > 1.8 || carGap(car, w.x, w.z) > 0.3) return
+    const sin = Math.sin(car.heading)
+    const cos = Math.cos(car.heading)
+    const along = (w.x - car.x) * sin + (w.z - car.z) * cos
+    const across = (w.x - car.x) * cos - (w.z - car.z) * sin
+    const near = Math.sign(across) || 1
+    const tries = [near, -near].map((k) => [along, k * (CAR_BOX.across + 0.34)])
+    tries.push([Math.sign(along || 1) * (CAR_BOX.along + 0.34), across])
+    for (const [u, v] of tries) {
+      const x = car.x + u * sin + v * cos
+      const z = car.z + u * cos - v * sin
+      const y = surfaceAt(x, z, w.y)
+      if (y === null || overlapAt(x, y, z, 0, WALK_PROBES) > 0.02 || Math.hypot(x - w.x, z - w.z) > 0.8) continue
+      Object.assign(w, { x, y, z })
+      if (w.lane) w.lat = (w.lane.axis === 'x' ? z : x) - w.lane.at
+      return
+    }
+    w.show = false
+    w.waiting = false
+    w.next = 3
+  }
+
+  /** Boxed in on their own line: take whichever straight way out is longest. */
+  private leave(w: Walker, you: Body, cars: Body[]): void {
+    let best: { axis: 'x' | 'z'; dir: 1 | -1; far: number } | null = null
+    for (const axis of ['x', 'z'] as const) {
+      for (const dir of [1, -1] as const) {
+        let far = 0
+        while (far < 9) {
+          const d = (far + 0.4) * dir
+          if (!this.open(w, w.x + (axis === 'x' ? d : 0), w.z + (axis === 'z' ? d : 0), you, cars, 0.32)) break
+          far += 0.4
+        }
+        if (far > 1.2 && (!best || far > best.far)) best = { axis, dir, far }
+      }
+    }
+    w.boxed = 0
+    w.held = 0
+    if (!best) {
+      this.turn(w)
+      return
+    }
+    const s = best.axis === 'x' ? w.x : w.z
+    const end = s + best.dir * best.far
+    w.dir = best.dir
+    w.lane = { axis: best.axis, at: best.axis === 'x' ? w.z : w.x, from: Math.min(s, end), to: Math.max(s, end), y: w.y }
+    // Straight along the line just found, not to one side of it.
+    w.lane.at -= this.side(w)
+    w.lat = this.side(w)
+    w.aside = 0
+    w.next = 12
   }
 
   private turn(w: Walker): void {
     w.dir = w.dir === 1 ? -1 : 1
     w.held = 0
+  }
+
+  /** Clear metres in front of the bumper, or behind when reversing, before somebody is reached. */
+  room(car: Body): number {
+    const dir = (car.speed ?? 0) < 0 ? -1 : 1
+    const sin = Math.sin(car.heading) * dir
+    const cos = Math.cos(car.heading) * dir
+    let best = Infinity
+    for (const w of this.walkers) {
+      if (!w.show || Math.abs(w.y - car.y) > 1.8) continue
+      const along = (w.x - car.x) * sin + (w.z - car.z) * cos
+      const across = Math.abs((w.x - car.x) * cos - (w.z - car.z) * sin)
+      if (along > 0 && across < CAR_BOX.across + 0.4) best = Math.min(best, along - CAR_BOX.along)
+    }
+    return best
   }
 
   /** Where people are, for keeping the visitor from walking through them. */

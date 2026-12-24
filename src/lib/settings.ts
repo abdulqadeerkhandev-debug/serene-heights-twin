@@ -19,12 +19,18 @@ interface Settings {
   barriers: boolean
   /** People walking about while driving or on foot. */
   people: boolean
+  /** Lift, ramp and people's voices. */
+  voice: boolean
+  /** How fast they speak, 0.5..1.2. */
+  voiceRate: number
+  /** Lifts and the self-driving car inside, as a share of full speed, 0.3..1.2. */
+  rideSpeed: number
 }
 
 export const TOP_SPEEDS = [60, 120, 180]
 
 export const useSettings = create<Settings>()(
-  persist((): Settings => ({ sound: true, volume: 0.6, pads: true, padOpacity: 0.45, topSpeed: 120, fullView: false, roomLights: true, barriers: true, people: true }), {
+  persist((): Settings => ({ sound: true, volume: 0.6, pads: true, padOpacity: 0.45, topSpeed: 120, fullView: false, roomLights: true, barriers: true, people: true, voice: true, voiceRate: 0.75, rideSpeed: 0.6 }), {
     name: 'serene-heights-settings-v1',
     // The design as drawn is always what a new visit starts with.
     partialize: ({ fullView: _view, roomLights: _lights, ...rest }) => rest,

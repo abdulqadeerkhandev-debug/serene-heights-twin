@@ -30,6 +30,10 @@ When the run shows green, open the live URL (hard-refresh once if the old bundle
 
 `vite.config.ts` sets `base: './'`, and every asset URL in the app goes through `asset()` (`src/lib/assets.ts`). That means the same build works at the GitHub Pages sub-path, on a custom domain, or on Vercel/Netlify without edits.
 
+## Cloudflare
+
+The Worker `serene-heights-lahore` also builds every push. `wrangler.jsonc` tells it to publish `dist/`; without that file, builds of any branch other than `main` fail with "Missing entry-point". Build command `npm run build`, deploy command `npx wrangler deploy`.
+
 ## Hosting the same build elsewhere
 
 - **Vercel / Netlify**: connect the repo; build command `npm run build`; output directory `dist`. No env vars needed.

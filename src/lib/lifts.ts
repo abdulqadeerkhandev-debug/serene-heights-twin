@@ -1,3 +1,4 @@
+import { useSettings } from './settings'
 import { FT, LIFTS, STACK, STREET_INDEX, inRect, sheetX, sheetZ, wx, wz, type LiftDef } from './towerLayout'
 
 /**
@@ -87,7 +88,7 @@ export function tickLifts(dt: number, person: { x: number; y: number; z: number 
       }
       const goal = STACK[lift.target].y
       const gap = goal - lift.y
-      const speed = Math.min(7, Math.max(0.5, Math.abs(gap) * 1.7))
+      const speed = Math.min(7 * useSettings.getState().rideSpeed, Math.max(0.5, Math.abs(gap) * 1.7))
       const move = Math.sign(gap) * speed * dt
       if (Math.abs(gap) <= Math.abs(move) + 0.004) {
         lift.y = goal

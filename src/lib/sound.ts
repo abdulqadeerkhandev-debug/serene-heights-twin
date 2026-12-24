@@ -153,6 +153,24 @@ function footstep(r: Rig): void {
   src.start(ctx.currentTime, Math.random() * 6, 0.12)
 }
 
+/** The lift's two soft notes: rising when it goes up. */
+export function chime(up = true): void {
+  const r = rig
+  if (!r || !useSettings.getState().sound) return
+  for (const [i, f] of (up ? [660, 880] : [880, 660]).entries()) {
+    const at = r.ctx.currentTime + i * 0.28
+    const o = r.ctx.createOscillator()
+    const g = r.ctx.createGain()
+    o.frequency.value = f
+    g.gain.setValueAtTime(0.0001, at)
+    g.gain.exponentialRampToValueAtTime(0.16, at + 0.02)
+    g.gain.exponentialRampToValueAtTime(0.0001, at + 0.9)
+    o.connect(g).connect(r.master)
+    o.start(at)
+    o.stop(at + 1)
+  }
+}
+
 let held: GainNode | null = null
 export function horn(down: boolean): void {
   if (down && !held && rig && useSettings.getState().sound) {

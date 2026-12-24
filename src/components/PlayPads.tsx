@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Eye, EyeOff, Users, Volume2, VolumeX } from 'lucide-react'
+import { Eye, EyeOff, AudioLines, Users, Volume2, VolumeX } from 'lucide-react'
 import { driveInput } from '../lib/drive'
+import { tryVoice } from '../lib/voice'
 import { useTour } from '../lib/tour'
 import { TOP_SPEEDS, useSettings } from '../lib/settings'
 import { horn } from '../lib/sound'
@@ -104,7 +105,7 @@ export function PlayPads({ walking }: { walking: boolean }) {
 
 /** Speed, sound and how the on-screen controls look. */
 export function PlaySettings({ walking }: { walking: boolean }) {
-  const { sound, volume, pads, padOpacity, topSpeed, people } = useSettings()
+  const { sound, volume, pads, padOpacity, topSpeed, people, voice, voiceRate, rideSpeed } = useSettings()
   const blur = (event: React.PointerEvent<HTMLInputElement>) => event.currentTarget.blur()
   return (
     <div className="play-settings">
@@ -134,6 +135,18 @@ export function PlaySettings({ walking }: { walking: boolean }) {
         <button type="button" className="is-wide" aria-pressed={people} onClick={() => useSettings.setState({ people: !people })}>
           <Users size={13} /> People {people ? 'on' : 'off'}
         </button>
+        {people && <span>Click one to talk</span>}
+      </div>
+      <div className="play-settings__row">
+        <button type="button" className="is-wide" aria-pressed={voice} title="The lifts, the ramps and the people speak" onClick={() => useSettings.setState({ voice: !voice })}>
+          <AudioLines size={13} /> Voice {voice ? 'on' : 'off'}
+        </button>
+        <input type="range" min={0.5} max={1.2} step={0.05} value={voiceRate} disabled={!voice || !sound} aria-label="How fast the voices speak" title="How fast the voices speak" onChange={(event) => useSettings.setState({ voiceRate: Number(event.target.value) })} onPointerUp={(event) => { blur(event); tryVoice() }} />
+      </div>
+      <div className="play-settings__row">
+        <span>Lift and ramp speed</span>
+        <input type="range" min={0.3} max={1.2} step={0.05} value={rideSpeed} aria-label="Speed of the lifts and the self-driving car on the ramps" onChange={(event) => useSettings.setState({ rideSpeed: Number(event.target.value) })} onPointerUp={blur} />
+        <small>{rideSpeed < 0.55 ? 'Slow' : rideSpeed < 0.85 ? 'Easy' : 'Fast'}</small>
       </div>
     </div>
   )

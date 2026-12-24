@@ -149,8 +149,10 @@ docs/  WHAT-WE-NEED (open requests), BUSINESS-GUIDE, ADMIN-CONTROL, COMPETITIVE-
   A visitor's changes live in `useCctv.edits` (localStorage `serene-heights-cameras-v1`); cables, network and views all follow
   `camerasOf(edits)`. Shop and home interiors are never filmed. Datasheet figures are typical values, not a brand's.
 - **Furniture** (`rooms.glb`, Poly Haven, CC0) is drawn only near a walker, on an opened floor, or on the floor a camera looks at.
-- **People** (`crowd.ts`): run only while driving or walking, on straight runs tested clear of walls (`lanesOn`). They give way, and vanish
-  rather than be hit by a car. The guard and booth (`BOOTH` in `ground.ts`, solid) follow the `barriers` setting and are suggestions.
+- **People** (`crowd.ts`): run only while driving or walking, on straight runs tested clear of walls (`lanesOn`). They walk round the car
+  and the visitor (`way`), step out of a moving car's path, and `giveWay` in `playSim.ts` brakes for them; nobody may ever touch the car
+  (`carGap`, `guard`). One person per floor waits at the lifts. Clicking somebody runs `talkTo` in `voice.ts`. The guard and booth (`BOOTH` in `ground.ts`, solid) follow the `barriers` setting and are suggestions.
+- **Voices** (`voice.ts`): browser speech, English, no files. `announce` listens to lifts and ramps; `voiceRate` and `rideSpeed` are in `settings.ts`.
 - **TV:** one shared `<video>`, parked in the page when not full screen, because a video taken off the page stops. The 34 s cut leaves out
   shots whose captions clash with the drawings (21 storeys, corporate floors). Keep those out of any new cut.
 - **Guided tour** (`TOUR` in `tour.ts`) uses the same store actions as the buttons and runs in the clean view; any drive or walk key pauses it.

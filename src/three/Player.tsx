@@ -17,6 +17,7 @@ import { useSettings } from '../lib/settings'
 import { horn, setSoundScene, soundState } from '../lib/sound'
 import { lightsNear } from '../lib/roomLights'
 import { tvAt, tvOff, tvOn, useTv } from '../lib/tv'
+import { announce, hush } from '../lib/voice'
 import { Tv } from './Tv'
 
 /**
@@ -227,6 +228,7 @@ export function Player() {
       el.removeEventListener('pointerdown', pointerDown)
       el.removeEventListener('wheel', wheel)
       horn(false)
+      hush()
       setSoundScene({ mode: 'view', indoor: false, height: 30, speed: 0 })
       window.removeEventListener('pointermove', pointerMove)
       window.removeEventListener('pointerup', pointerUp)
@@ -360,6 +362,8 @@ export function Player() {
       moving: walking ? play.person.moving : 0,
       night: lights.current.night,
     })
+
+    announce(dt)
 
     hudClock.current += dt
     if (hudClock.current < 0.12) return

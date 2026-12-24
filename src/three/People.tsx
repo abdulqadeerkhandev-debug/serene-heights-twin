@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, type ThreeEvent } from '@react-three/fiber'
+import { Html } from '@react-three/drei'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { asset } from '../lib/assets'
 import { GUARD, PEOPLE, crowd, type PersonName } from '../lib/crowd'
+import { clearLine } from '../lib/ground'
 import { play } from '../lib/playSim'
 import { useSettings } from '../lib/settings'
 import { useProjectStore } from '../store/useProjectStore'
+import { talkTo, talkToGuard, useTalk } from '../lib/voice'
 import { softShadow } from './Furniture'
 
 /**
@@ -68,12 +71,29 @@ function useModels(names: readonly string[], want: boolean): Map<string, Model> 
 }
 
 const spot = new THREE.PlaneGeometry(0.85, 0.85).rotateX(-Math.PI / 2)
+/** Nobody answers through a wall. */
+function inSight(p: THREE.Vector3): boolean {
+  const from = play.place()
+  if (Math.abs(p.y - from.y) > 2.5) return false
+  const d = Math.hypot(p.x - from.x, p.z - from.z)
+  // From the car, start past its own bodywork.
+  return d < 1.5 || clearLine(from, (p.x - from.x) / d, (p.z - from.z) / d, d - 0.6, 0.02) >= d - 0.9
+}
+
+const touch = new THREE.CapsuleGeometry(0.36, 1.15, 2, 8)
+const unseen = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, colorWrite: false })
 /** Speed at which each clip's feet stay put on the floor. */
 const STRIDE = { m: 1.4, f: 1.29 }
 
-function Figure({ model, name, pose }: { model: Model; name: PersonName | 'guard'; pose: (group: THREE.Group, dt: number) => { walking: boolean; pace: number } | null }) {
+function Figure({ model, name, pose, onTalk }: { model: Model; name: PersonName | 'guard'; onTalk: () => void; pose: (group: THREE.Group, dt: number) => { walking: boolean; pace: number } | null }) {
   const group = useRef<THREE.Group>(null)
   const blend = useRef(0)
+  const said = useTalk((state) => (state.who === name ? state.text : null))
+  const tap = (event: ThreeEvent<MouseEvent>) => {
+    if (event.delta > 6 || event.distance > 18 || !group.current?.visible || !inSight(group.current.position)) return
+    event.stopPropagation()
+    onTalk()
+  }
   const rig = useMemo(() => {
     const mixer = new THREE.AnimationMixer(model.scene)
     const act = (clip: string) => {
@@ -106,6 +126,23 @@ function Figure({ model, name, pose }: { model: Model; name: PersonName | 'guard
     <group ref={group} visible={false}>
       <primitive object={model.scene} />
       <mesh geometry={spot} material={softShadow()} position={[0, 0.03, 0]} renderOrder={1} raycast={() => null} />
+      <mesh
+        geometry={touch}
+        material={unseen}
+        position={[0, 0.92, 0]}
+        onClick={tap}
+        onPointerOver={(event) => {
+          if (group.current?.visible && event.distance < 18) document.body.style.cursor = 'pointer'
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = ''
+        }}
+      />
+      {said && (
+        <Html position={[0, 2.02, 0]} center zIndexRange={[6, 0]} style={{ pointerEvents: 'none' }}>
+          <p className="speech">{said}</p>
+        </Html>
+      )}
     </group>
   )
 }
@@ -122,7 +159,7 @@ export function People() {
     const { index, x, y, z } = play.place()
     const walk = play.mode === 'walk'
     const c = play.car
-    const car = { x: c.x, y: c.y, z: c.z, heading: c.heading, car: true }
+    const car = { x: c.x, y: c.y, z: c.z, heading: c.heading, car: true, speed: walk ? 0 : c.speed }
     crowd.step(Math.min(delta, 0.05), index, walk ? { x, y, z, heading: play.person.yaw, car: false } : car, walk ? car : null)
   }, -1)
   if (!driving) return null
@@ -138,6 +175,7 @@ export function People() {
                 key={w.name}
                 name={w.name}
                 model={model}
+                onTalk={() => talkTo(w)}
                 pose={(g) => {
                   if (!w.show) return null
                   g.position.set(w.x, w.y, w.z)
@@ -152,6 +190,7 @@ export function People() {
         <Figure
           name="guard"
           model={guard}
+          onTalk={talkToGuard}
           pose={(g, dt) => {
             const { x, y, z } = play.place()
             const d = Math.hypot(x - GUARD.x, z - GUARD.z)

@@ -20,6 +20,7 @@ import {
 } from './towerLayout'
 import { useSettings } from './settings'
 import { crowd } from './crowd'
+import { announceCall } from './voice'
 import { LANES } from './street'
 import { INITIAL_UNITS } from '../data/project'
 import { levelParts, unitDoor, type Part } from './levelParts'
@@ -382,6 +383,7 @@ export class PlaySim {
     else {
       sendLift(lift, index)
       this.say(`${lift.def.name} is coming.`)
+      announceCall()
     }
   }
 
@@ -515,7 +517,10 @@ export class PlaySim {
     const p = this.person
     tickLifts(dt, this.mode === 'walk' ? p : null)
     if (this.mode === 'walk') this.stepWalk(dt, input)
-    else this.stepCar(dt, input)
+    else {
+      this.stepCar(dt, input)
+      if (useSettings.getState().people) crowd.guard({ ...this.car, car: true })
+    }
   }
 
   private stepCar(dt: number, input: PlayInput): void {
@@ -538,6 +543,8 @@ export class PlaySim {
     const top = insideTower(car.x, car.z) ? MAX_INSIDE : useSettings.getState().topSpeed / 3.6
     if (car.speed > top) car.speed = Math.max(top, car.speed - 16 * dt)
     car.speed = Math.max(MAX_REVERSE, car.speed)
+
+    this.giveWay()
 
     const want = input.turn ? input.turn : (input.left ? 1 : 0) - (input.right ? 1 : 0)
     const limit = 0.72 / (1 + Math.abs(car.speed) * 0.075 + car.speed * car.speed * 0.006)
@@ -653,7 +660,8 @@ export class PlaySim {
     const auto = this.auto!
     const car = this.car
     const inside = insideTower(car.x, car.z)
-    car.speed = toward(car.speed, inside ? 10 : 17, 6 * dt)
+    car.speed = toward(car.speed, inside ? 10 * useSettings.getState().rideSpeed : 17, 6 * dt)
+    this.giveWay()
     let left = car.speed * dt
     while (left > 0 && auto.i < auto.path.length) {
       const next = auto.path[auto.i]
@@ -695,6 +703,14 @@ export class PlaySim {
       car.z = fits.z
       this.say(auto.goal < 0 ? 'You are back at the street.' : `${auto.goal === 0 ? 'Lower ground' : STACK[auto.goal].floor.code} parking. Pick a bay, stop, and press F to get out.`, 6)
     }
+  }
+
+  /** Slow for people in front of the bumper, and stop short of them. */
+  private giveWay(): void {
+    if (!useSettings.getState().people) return
+    const { car } = this
+    const most = Math.max(0, (crowd.room({ ...car, car: true }) - 0.9) * 1.5)
+    if (Math.abs(car.speed) > most) car.speed = Math.sign(car.speed) * most
   }
 
   private stepWalk(dt: number, input: PlayInput): void {

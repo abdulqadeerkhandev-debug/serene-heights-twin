@@ -11077,3 +11077,23 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/* What somebody in the building says when they are clicked. */
+.speech {
+  width: max-content;
+  max-width: 220px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 14px 14px 14px 4px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3);
+  color: #14222c;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  transform: translateY(-50%);
+}
+
+.play-settings__row small {
+  min-width: 30px;
+}

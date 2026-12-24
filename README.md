@@ -79,6 +79,8 @@ Full detail: [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md).
 - **Show me round:** a self-running tour in nine stops, with pause, back, next and full screen. Moving by hand pauses it.
 - **Television:** every sample home has one. T or a click plays a 34-second cut of the launch film (`public/assets/tv/highlight.mp4`), full screen if wanted.
 - **People:** walkers on the pavements and floors, and a guard at a suggested booth beside the way in. Microsoft Rocketbox models, MIT, credited in `public/assets/people/CREDITS.md`. A button turns walkers off.
+- **Voices:** the lifts and ramps announce themselves, and people answer when clicked, in a speech bubble and aloud. Voice on/off, how fast it speaks, and the speed of the lifts and the self-driving car are in the drive panel. The visitor's own browser does the speaking.
+- **People and cars:** walkers step aside for the car, the car slows and stops for them, and they walk round a parked one.
 - **Camera planner:** for the ground outside or any floor, shows what each camera sees, the blind spots, better positions, and how lens, picture size and video format change the view, cable load and storage.
 - **CCTV & network:** see-through tower with every cable in its service colour, moving data, a control room, a ten-step tour and a preview through each camera. Suggested layout, no live feed. The owner's finished office project opens from the same panel as a sample.
 - **Liberty side:** service road and both U-turns between Liberty Roundabout and the plot.
