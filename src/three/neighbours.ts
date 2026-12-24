@@ -1,4 +1,5 @@
 import { useCctv } from '../lib/cctv'
+import { useShow } from '../lib/showcase'
 import { useProjectStore } from '../store/useProjectStore'
 
 /**
@@ -8,5 +9,6 @@ import { useProjectStore } from '../store/useProjectStore'
  */
 export function useNeighbours(): boolean {
   const looking = useCctv((state) => state.on)
-  return useProjectStore((state) => state.surroundings || state.driveMode || state.stageView === 'tour') || looking
+  const shown = useShow((state) => state.city)
+  return useProjectStore((state) => state.surroundings || state.driveMode || state.stageView === 'tour') || looking || shown
 }

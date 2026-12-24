@@ -11,6 +11,8 @@ import { RACK, SERVICES, SERVICE_IDS, STEPS, countOf, useNetwork, type P3, type 
 import { STACK } from '../lib/towerLayout'
 import { floorAvailability } from '../lib/availability'
 import { useProjectStore } from '../store/useProjectStore'
+import { startShow } from '../lib/showcase'
+import { ShowButton } from './Showcase'
 import { TimeOfDay } from './TimeOfDay'
 
 /** What stays on screen when the rails are away: the clean view's own bar, the
@@ -26,7 +28,10 @@ export function useCleanViewKey(): void {
       if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey || event.repeat) return
       const state = useProjectStore.getState()
       if (state.stageView !== '3d' || document.querySelector('[role="dialog"]')) return
-      if (event.code === 'KeyH') state.setPureView(!state.pureView)
+      if (event.code === 'KeyH') {
+        state.setPureView(!state.pureView)
+        if (!state.pureView) startShow()
+      }
       else if (event.code === 'Escape' && state.pureView && !state.driveMode) state.setPureView(false)
     }
     window.addEventListener('keydown', onKey)
@@ -36,8 +41,12 @@ export function useCleanViewKey(): void {
 
 export function CleanViewButton() {
   const setPureView = useProjectStore((state) => state.setPureView)
+  const open = () => {
+    setPureView(true)
+    startShow()
+  }
   return (
-    <button type="button" className="tool-btn tool-btn--clean" onClick={() => setPureView(true)} title="Hide the panels, the header and the buttons, and show only the building (H)">
+    <button type="button" className="tool-btn tool-btn--clean" onClick={open} title="Only the building, starting from the front and moving by itself until you touch the mouse or a key (H)">
       <Expand size={14} />
       Clean view
     </button>
@@ -45,9 +54,11 @@ export function CleanViewButton() {
 }
 
 export function PureBar() {
+  const playing = useProjectStore((state) => state.driveMode)
   const setPureView = useProjectStore((state) => state.setPureView)
   return (
     <div className="pure-bar">
+      {!playing && <ShowButton />}
       <TimeOfDay />
       <button type="button" className="tool-btn" onClick={() => setPureView(false)} title="Bring the panels and buttons back (H)">
         <PanelLeftOpen size={14} />

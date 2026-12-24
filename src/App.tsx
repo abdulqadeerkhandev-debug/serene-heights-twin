@@ -27,6 +27,7 @@ import { TvcTour } from './components/TvcTour'
 import { AvailabilityBoard, StockChip } from './components/AvailabilityBoard'
 import { DriveHud } from './components/DriveHud'
 import { CctvPanel, FloorFocusBar, PureBar, useCleanViewKey } from './components/ViewControls'
+import { Showcase } from './components/Showcase'
 import { useTenant } from './lib/tenant'
 import { GpuFallback, SceneErrorBoundary, supportsWebGL } from './three/GpuFallback'
 import { useProjectStore } from './store/useProjectStore'
@@ -121,6 +122,7 @@ export default function App() {
             </>
           )}
           {pure && !touring && <PureBar />}
+          {stageView === '3d' && <Showcase />}
           {stageView === '3d' && <GuidedTour />}
           {stageView === '3d' && driveMode && <TvFull />}
           {stageView === '3d' && !driveMode && !panelsOpen && !touring && <FloorFocusBar />}
@@ -134,6 +136,9 @@ export default function App() {
               Gulberg context © OpenStreetMap contributors · ODbL 1.0 ·{' '}
               <a href={asset('/assets/cars/CREDITS.md')} target="_blank" rel="noreferrer">
                 Car models CC BY 4.0
+              </a>{' · '}
+              <a href={asset('/assets/heli/CREDITS.md')} target="_blank" rel="noreferrer">
+                Helicopter CC BY 4.0
               </a>{' '}
               ·{' '}
               <a href={asset('/assets/people/CREDITS.md')} target="_blank" rel="noreferrer">

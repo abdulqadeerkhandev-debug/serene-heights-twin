@@ -76,6 +76,12 @@ let slope = { y: 0, clock: 0, way: 0, quiet: 0 }
 
 /** Listen to the lifts and the ramps; called every frame while driving or walking. */
 export function announce(dt: number): void {
+  if (play.mode === 'fly') {
+    ride = null
+    slope.clock = 0
+    slope.way = 0
+    return
+  }
   if (play.mode === 'walk') {
     slope.clock = 0
     slope.way = 0

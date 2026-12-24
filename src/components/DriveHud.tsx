@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
-import { ArrowUpDown, CarFront, Eye, Lightbulb, Info, Maximize2, Tv, Play, ChevronDown, ChevronUp, Footprints, Gauge, RotateCcw, Video, X } from 'lucide-react'
-import { DRIVE_KEYS, WALK_KEYS, releaseDriveInput, sendDriveCommand, useDriveHud } from '../lib/drive'
+import { ArrowUpDown, CarFront, Helicopter, House, Eye, Lightbulb, Info, Maximize2, Tv, Play, ChevronDown, ChevronUp, Footprints, Gauge, RotateCcw, Video, X } from 'lucide-react'
+import { DRIVE_KEYS, FLY_KEYS, WALK_KEYS, releaseDriveInput, sendDriveCommand, useDriveHud } from '../lib/drive'
 import { FLOORS, ZONES, type ZoneId } from '../data/project'
 import { useSettings } from '../lib/settings'
 import { useTv } from '../lib/tv'
@@ -133,6 +133,8 @@ export function DriveHud() {
   useEffect(() => releaseDriveInput, [])
 
   const walking = hud.mode === 'walk'
+  const flying = hud.mode === 'fly'
+  const startFly = useProjectStore((state) => state.startFly)
   const tv = useTv()
   const tvHome = tv.home !== null
   const level = FLOORS.find((floor) => floor.id === hud.levelId) ?? null
@@ -142,12 +144,12 @@ export function DriveHud() {
 
   return (
     <>
-      <section className="drive-hud glass-panel" aria-label={walking ? 'Walking controls' : 'Vehicle walkthrough controls'}>
+      <section className="drive-hud glass-panel" aria-label={walking ? 'Walking controls' : flying ? 'Helicopter controls' : 'Vehicle walkthrough controls'}>
         <header className="drive-hud__head">
           <span className="drive-hud__badge">
-            {walking ? <Footprints size={15} /> : <CarFront size={15} />} {walking ? 'On foot' : 'Drive mode'}
+            {walking ? <Footprints size={15} /> : flying ? <Helicopter size={15} /> : <CarFront size={15} />} {walking ? 'On foot' : flying ? 'Flying' : 'Drive mode'}
           </span>
-          <button type="button" className="icon-btn" onClick={leaveDrive} aria-label="Exit drive mode" title={!walking && level ? 'Get out here, beside your car' : 'Back to the whole building'}>
+          <button type="button" className="icon-btn" onClick={leaveDrive} aria-label="Exit drive mode" title={flying && hud.landed ? 'Get out on the roof' : !walking && level ? 'Get out here, beside your car' : 'Back to the whole building'}>
             <X size={16} />
           </button>
         </header>
@@ -157,13 +159,19 @@ export function DriveHud() {
             <Gauge size={18} />
             <strong>{Math.round(hud.speed)}</strong>
             <span>km/h</span>
+            {flying && (
+              <>
+                <strong>{hud.height}</strong>
+                <span>m up</span>
+              </>
+            )}
           </div>
         )}
 
         <div className="drive-hud__level">
-          <span className="drive-hud__level-code">{level ? level.code : 'Road'}</span>
+          <span className="drive-hud__level-code">{level ? level.code : flying ? 'Air' : 'Road'}</span>
           <div>
-            <strong>{level ? level.name : 'Main Boulevard, Gulberg'}</strong>
+            <strong>{level ? level.name : flying ? 'Over Gulberg, Lahore' : 'Main Boulevard, Gulberg'}</strong>
             <small>
               {level
                 ? deck > 0
@@ -208,10 +216,34 @@ export function DriveHud() {
           </div>
         )}
 
-        {level && !hud.lift?.inside && <TimeStrip />}
+        {(level || flying) && !hud.lift?.inside && <TimeStrip />}
 
-        {walking ? (
+        {flying ? (
+          <>
+            <div className="drive-hud__actions">
+              <button type="button" className="btn btn--gold btn--small drive-hud__lifts" onClick={() => sendDriveCommand('reset')} disabled={hud.landed || hud.auto}>
+                <House size={14} /> Fly me back to the helipad <kbd>R</kbd>
+              </button>
+              <button type="button" className="btn btn--ghost btn--small drive-hud__lifts" onClick={() => sendDriveCommand('seat')} disabled={!hud.landed}>
+                <Footprints size={14} /> Get out on the roof <kbd>F</kbd>
+              </button>
+            </div>
+            <div className="drive-hud__row">
+              <button type="button" className="drive-mini" onClick={() => sendDriveCommand('camera')}>
+                <Video size={13} /> {hud.camera === 'chase' ? 'Outside camera' : 'Nose camera'} <kbd>C</kbd>
+              </button>
+              <button type="button" className="drive-mini" aria-pressed={hud.lights} onClick={() => sendDriveCommand('lights')}>
+                <Lightbulb size={13} /> Landing light {hud.lights ? 'on' : 'off'} <kbd>L</kbd>
+              </button>
+            </div>
+          </>
+        ) : walking ? (
           <div className="drive-hud__actions">
+            {level?.zone === 'roof' && (
+              <button type="button" className="btn btn--gold btn--small drive-hud__lifts" onClick={startFly}>
+                <Helicopter size={14} /> Fly the helicopter
+              </button>
+            )}
             {hud.carAt && (
               <button type="button" className="btn btn--gold btn--small drive-hud__lifts" onClick={continueDrive}>
                 <Play size={14} /> Continue drive{carFloor ? ` · car on ${carFloor.code}` : ''} <kbd>V</kbd>
@@ -228,7 +260,7 @@ export function DriveHud() {
                 <ArrowUpDown size={14} /> Take me to the lifts
               </button>
             )}
-            {level && !hud.lift?.inside && (
+            {level && level.zone !== 'roof' && !hud.lift?.inside && (
               <button type="button" className="btn btn--ghost btn--small drive-hud__lifts" onClick={() => sendDriveCommand('toWindow')}>
                 <Eye size={14} /> Look out of a window
               </button>
@@ -288,12 +320,13 @@ export function DriveHud() {
         )}
         {level && walking && fullView && <p className="drive-hud__aside">Outer walls hidden to show the view. The real facade has stone between the windows.</p>}
         {level && walking && level.zone === 'hall' && level.level !== '08' && <p className="drive-hud__aside">Sample office layout. The use of this floor is not confirmed.</p>}
-        <PlaySettings walking={walking} />
+        {level?.zone === 'roof' && walking && <p className="drive-hud__aside">Sample restaurant. The drawings show only the helipad and roof plant here.</p>}
+        <PlaySettings mode={hud.mode} />
 
         <details className="drive-hud__keys">
           <summary>Keyboard controls</summary>
           <ul>
-            {(walking ? WALK_KEYS : DRIVE_KEYS).map((row) => (
+            {(walking ? WALK_KEYS : flying ? FLY_KEYS : DRIVE_KEYS).map((row) => (
               <li key={row.label}>
                 <span>
                   {row.keys.map((key) => (
@@ -307,7 +340,7 @@ export function DriveHud() {
         </details>
       </section>
 
-      <PlayPads walking={walking} />
+      <PlayPads mode={hud.mode} />
     </>
   )
 }

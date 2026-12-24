@@ -72,6 +72,8 @@ src/
     levelParts.ts    # every part of a level: drawn and collided from one list
     interiors.ts     # illustrative shop and apartment furniture
     entrance.ts      # front ramps, steps, wells, ENTRY_FLOW (in/out direction)
+    showcase.ts, terrace.ts  # the view that moves by itself; sample roof restaurant
+    heli.ts          # the helicopter's flight, collisions and way home
     ground.ts, playSim.ts, lifts.ts   # surfaces, car/walker/autopilot, lifts (three-free)
     liberty.ts       # bend from Liberty Roundabout, service-road split, two U-turns
     crowd.ts, tv.ts, tvSet.ts, tour.ts  # people near the visitor, the TV in homes, the self-running tour
@@ -142,6 +144,14 @@ docs/  WHAT-WE-NEED (open requests), BUSINESS-GUIDE, ADMIN-CONTROL, COMPETITIVE-
 - **Continue drive:** `continueDrive` puts the visitor back in the car where it was left (`play.carAt()`, `pausedDrive`).
 - **Cars** (`cars.tsx`, `carModels.ts`): five simplified third-party models, full detail only near the visitor. Licences are as
   labelled by the uploaders and unverified. The owner approved branded cars in public (2026-12-24). Credits: `public/assets/cars/CREDITS.md`.
+- **Helicopter** (`heli.ts` three-free, `Helicopter.tsx`, `public/assets/heli`): third play mode `fly` (`startFly`, `startFly()` in the
+  store). Holds still hands-off, `floorAt` is the lowest it may be anywhere, buildings push it aside, and it lands only on `PAD`.
+  `goHome` is the autopilot. Leaving a flight in the air puts it back on the pad. `parkedHeli` in `ground.ts` makes it solid on foot.
+  Exterior only: the windows are opaque, so the second camera sits at the nose. An illustration; the drawings show only the helipad.
+- **Self-moving view** (`showcase.ts`, `Showcase.tsx`): `LEGS` lists the places; `CameraRig` asks `stepShow` for the pose. Started by the Clean
+  view and Whole building buttons and `H`, never by `setPureView` or `showWhole` (the guided tour and CCTV use those). `stopShow` leaves
+  the camera where it is; the next camera goal calls `clearShow`. The front pose must stay level or above its target, or it never arrives.
+- **Roof restaurant** (`terrace.ts`): a sample, always labelled so; keep it under 3 m, below the helicopter's `ROOF_CLEAR`.
 - **Headlights:** two spot lights on the visitor's car follow `onNight`; L or the HUD button overrides. Keep them mounted
   at intensity 0 when off, or every material recompiles.
 - **Time from a room:** `TimeStrip` in `DriveHud`; `goToWindow()` picks a spot with a clear view. The toolbar's Walk button is hidden

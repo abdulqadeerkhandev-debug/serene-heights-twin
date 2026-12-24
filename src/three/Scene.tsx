@@ -16,6 +16,7 @@ import { GulbergContext } from './GulbergContext'
 import { People } from './People'
 import { Player } from './Player'
 import { Site } from './Site'
+import { clearShow, cutToFront, setFrontAim, stepShow, useShow } from '../lib/showcase'
 import { BUILDING_HEIGHT, FRONT_FACE, TOWER_Z, stackItemFor } from '../lib/towerLayout'
 
 /**
@@ -26,7 +27,9 @@ import { BUILDING_HEIGHT, FRONT_FACE, TOWER_Z, stackItemFor } from '../lib/tower
 const OVERVIEW_TARGET = new THREE.Vector3(0, BUILDING_HEIGHT * 0.5, -12)
 const OVERVIEW_OFFSET = new THREE.Vector3(94, 16, 146)
 const FRONT_TARGET = new THREE.Vector3(0, BUILDING_HEIGHT * 0.52, FRONT_FACE)
-const FRONT_OFFSET = new THREE.Vector3(0, -8, 146)
+setFrontAim(FRONT_TARGET.y)
+// Just above level: the controls never look up from below, so a lower eye would not arrive.
+const FRONT_OFFSET = new THREE.Vector3(0, 2.6, 146)
 const FLOOR_OFFSET = new THREE.Vector3(38, 9, 62)
 /** An opened floor is read from above, through the gap over it. */
 const OPEN_OFFSET = new THREE.Vector3(56, 44, 56)
@@ -64,6 +67,26 @@ function CameraRig() {
   const desiredFov = useRef(HOME_FOV)
   const lastNonce = useRef(-1)
   const initialised = useRef(false)
+
+  // Stopped by a touch: the visitor has the camera, from exactly where it is.
+  useEffect(
+    () =>
+      useShow.subscribe((now, was) => {
+        const ctrl = controls.current
+        if (!ctrl || now.leg !== null || was.leg === null || useProjectStore.getState().driveMode) return
+        animating.current = false
+        if (now.close) {
+          // In a room, look round from the spot instead of swinging through walls.
+          const ahead = ctrl.target.clone().sub(camera.position).setLength(1.2)
+          ctrl.minDistance = 0.6
+          ctrl.maxDistance = 1.8
+          ctrl.target.copy(camera.position).add(ahead)
+        }
+        desiredFov.current = (camera as THREE.PerspectiveCamera).fov
+        ctrl.enabled = true
+      }),
+    [camera],
+  )
 
   // The vehicle owns the camera while driving, and hands it back to the orbit
   // rig afterwards: pause the controls and re-arm the last camera goal.
@@ -113,6 +136,9 @@ function CameraRig() {
     }
 
     if (lastNonce.current === cameraNonce && initialised.current) return
+    ctrl.minDistance = 7
+    ctrl.maxDistance = 320
+    if (useShow.getState().leg === null || cameraGoal !== 'front') clearShow()
     const first = !initialised.current
     lastNonce.current = cameraNonce
     initialised.current = true
@@ -180,6 +206,12 @@ function CameraRig() {
       desiredPos.current
         .copy(FRONT_TARGET)
         .addScaledVector(FRONT_OFFSET, Math.max(1, aspectScale))
+      if (useShow.getState().leg !== null && cutToFront()) {
+        camera.position.copy(desiredPos.current)
+        ctrl.target.copy(desiredTarget.current)
+        lens.fov = fov
+        lens.updateProjectionMatrix()
+      }
     } else {
       desiredTarget.current.copy(OVERVIEW_TARGET)
       desiredPos.current
@@ -210,6 +242,23 @@ function CameraRig() {
       return
     }
     const lens = camera as THREE.PerspectiveCamera
+    const eye = camera.position
+    const show = stepShow(Math.min(delta, 0.05), [eye.x, eye.y, eye.z], !animating.current)
+    if (show) {
+      ctrl.enabled = false
+      camera.position.set(...show.eye)
+      ctrl.target.set(...show.at)
+      camera.lookAt(ctrl.target)
+      // Upright screens see less to the sides, so open the lens in rooms.
+      const fov = show.fov > 40 && size.width < size.height ? show.fov * 1.2 : show.fov
+      desiredFov.current = fov
+      if (lens.fov !== fov || lens.near !== show.near) {
+        lens.fov = fov
+        lens.near = show.near
+        lens.updateProjectionMatrix()
+      }
+      return
+    }
     if (Math.abs(lens.fov - desiredFov.current) > 0.02) {
       lens.fov += (desiredFov.current - lens.fov) * (1 - Math.exp(-3.4 * Math.min(delta, 0.05)))
       lens.updateProjectionMatrix()

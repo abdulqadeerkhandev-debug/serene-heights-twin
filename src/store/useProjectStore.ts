@@ -143,6 +143,8 @@ interface ProjectState {
   startDrive: () => void
   /** Start on foot: on the forecourt, by the lifts on a level, or inside a unit. */
   startWalk: (floorId?: string | null, unitId?: string | null) => void
+  /** At the controls of the helicopter on the roof. */
+  startFly: () => void
   stopDrive: () => void
   /** Where the car waits after the visitor left the drive: a floor id or 'road'. */
   pausedDrive: string | null
@@ -560,6 +562,14 @@ export const useProjectStore = create<ProjectState>()(
         playRequest.levelIndex = stackItemFor(floorId)?.index ?? null
         enterPlay()
         emitNexoraEvent('drive.started', { mode: 'walk' })
+      },
+
+      startFly: () => {
+        playRequest.mode = 'fly'
+        playRequest.unitId = null
+        playRequest.levelIndex = null
+        enterPlay()
+        emitNexoraEvent('drive.started', { mode: 'fly' })
       },
 
       pausedDrive: null,

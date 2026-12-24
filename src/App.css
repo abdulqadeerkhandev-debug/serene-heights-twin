@@ -11097,3 +11097,65 @@
 .play-settings__row small {
   min-width: 30px;
 }
+
+/* The self-moving view: its caption, and the dark between two places. */
+.show-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: #05090c;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.45s ease;
+}
+
+.show-veil.is-dark {
+  opacity: 1;
+}
+
+.show-caption {
+  position: absolute;
+  left: 28px;
+  bottom: 118px;
+  z-index: 6;
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  pointer-events: none;
+  padding: 10px 16px 11px;
+  border-left: 2px solid var(--gold);
+  border-radius: 0 10px 10px 0;
+  background: rgba(5, 14, 20, 0.62);
+  color: #f6efe0;
+}
+
+.show-caption strong {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.1;
+}
+
+.show-caption span {
+  font-size: 12px;
+  letter-spacing: 0.03em;
+}
+
+.app-shell--pure .show-caption {
+  bottom: 52px;
+}
+
+@media (max-width: 760px) {
+  .show-caption,
+  .app-shell--pure .show-caption {
+    left: 14px;
+    right: 14px;
+    bottom: 104px;
+    justify-self: start;
+    width: fit-content;
+  }
+
+  .show-caption strong {
+    font-size: 23px;
+  }
+}

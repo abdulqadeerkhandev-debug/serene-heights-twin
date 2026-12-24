@@ -8,7 +8,7 @@ import { useSettings } from './settings'
  */
 
 interface Scene {
-  mode: 'view' | 'drive' | 'walk'
+  mode: 'view' | 'drive' | 'walk' | 'fly'
   /** m/s */
   speed: number
   throttle: boolean
@@ -17,9 +17,11 @@ interface Scene {
   height: number
   moving: number
   night: number
+  /** Helicopter rotor, 0..1, as loud as it is near. */
+  rotor: number
 }
 
-const scene: Scene = { mode: 'view', speed: 0, throttle: false, indoor: false, height: 30, moving: 0, night: 0 }
+const scene: Scene = { mode: 'view', speed: 0, throttle: false, indoor: false, height: 30, moving: 0, night: 0, rotor: 0 }
 export const setSoundScene = (patch: Partial<Scene>): void => void Object.assign(scene, patch)
 
 interface Rig {
@@ -32,6 +34,9 @@ interface Rig {
   engineTone: BiquadFilterNode
   pistons: OscillatorNode[]
   tyres: GainNode
+  /** The beat of the helicopter's blades, and the air under them. */
+  rotor: GainNode
+  beat: OscillatorNode
   noise: AudioBuffer
 }
 let rig: Rig | null = null
@@ -86,7 +91,20 @@ function build(): Rig {
     osc.start()
     return osc
   })
-  return { ctx, master, breeze, breezeTone, road, engine, engineTone, pistons, tyres, noise }
+  const [blades] = layer('lowpass', 240, 0.8)
+  const rotor = ctx.createGain()
+  rotor.gain.value = 0
+  blades.disconnect()
+  blades.gain.value = 0.55
+  blades.connect(rotor).connect(master)
+  // The blades pass overhead: the noise swells and falls with each one
+  const beat = ctx.createOscillator()
+  beat.frequency.value = 4
+  const depth = ctx.createGain()
+  depth.gain.value = 0.45
+  beat.connect(depth).connect(blades.gain)
+  beat.start()
+  return { ctx, master, breeze, breezeTone, road, engine, engineTone, pistons, tyres, rotor, beat, noise }
 }
 
 /** Two notes together, as a car horn is. */
@@ -212,6 +230,9 @@ function tick(): void {
   ease(r.engineTone.frequency, 190 + rpm * 3 + (scene.throttle ? 330 : 0), 0.1)
   ease(r.engine.gain, driving ? 0.035 + (scene.throttle ? 0.045 : 0) + v * 0.0008 : 0, 0.12)
   ease(r.tyres.gain, driving ? Math.min(0.2, v * 0.006) : 0, 0.15)
+
+  ease(r.rotor.gain, scene.rotor * (scene.mode === 'fly' ? 0.4 : 0.28), 0.3)
+  ease(r.beat.frequency, 3 + scene.rotor * 10 + (scene.mode === 'fly' ? v * 0.03 : 0), 0.4)
 
   if (scene.mode === 'walk' && scene.moving > 0.2) {
     stride += TICK * (2 + scene.moving)

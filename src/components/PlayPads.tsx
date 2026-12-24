@@ -75,16 +75,28 @@ function Hold({ label, onHold, children }: { label: string; onHold: (down: boole
   )
 }
 
-export function PlayPads({ walking }: { walking: boolean }) {
+type Mode = 'drive' | 'walk' | 'fly'
+
+export function PlayPads({ mode }: { mode: Mode }) {
+  const walking = mode === 'walk'
   // The tour drives itself; the stick comes back when it is paused.
   const touring = useTour((state) => state.step !== null && !state.paused)
   const { pads, padOpacity } = useSettings()
   if (!pads || touring) return null
   return (
     <div className="play-pads" style={{ opacity: padOpacity }}>
-      <Stick label={walking ? 'Move: push to walk, sideways to turn' : 'Drive: push for speed, sideways to steer'} />
+      <Stick label={walking ? 'Move: push to walk, sideways to turn' : mode === 'fly' ? 'Fly: push to go forward, sideways to turn' : 'Drive: push for speed, sideways to steer'} />
       <div className="pad-keys">
-        {walking ? (
+        {mode === 'fly' ? (
+          <>
+            <Hold label="Climb, or take off" onHold={(down) => void (driveInput.brake = down)}>
+              Up
+            </Hold>
+            <Hold label="Descend, or land" onHold={(down) => void (driveInput.run = down)}>
+              Down
+            </Hold>
+          </>
+        ) : walking ? (
           <Hold label="Walk faster" onHold={(down) => void (driveInput.run = down)}>
             Run
           </Hold>
@@ -104,7 +116,8 @@ export function PlayPads({ walking }: { walking: boolean }) {
 }
 
 /** Speed, sound and how the on-screen controls look. */
-export function PlaySettings({ walking }: { walking: boolean }) {
+export function PlaySettings({ mode }: { mode: Mode }) {
+  const walking = mode === 'walk'
   const { sound, volume, pads, padOpacity, topSpeed, people, voice, voiceRate, rideSpeed } = useSettings()
   const blur = (event: React.PointerEvent<HTMLInputElement>) => event.currentTarget.blur()
   return (
@@ -143,11 +156,13 @@ export function PlaySettings({ walking }: { walking: boolean }) {
         </button>
         <input type="range" min={0.5} max={1.2} step={0.05} value={voiceRate} disabled={!voice || !sound} aria-label="How fast the voices speak" title="How fast the voices speak" onChange={(event) => useSettings.setState({ voiceRate: Number(event.target.value) })} onPointerUp={(event) => { blur(event); tryVoice() }} />
       </div>
+      {mode !== 'fly' && (
       <div className="play-settings__row">
         <span>Lift and ramp speed</span>
         <input type="range" min={0.3} max={1.2} step={0.05} value={rideSpeed} aria-label="Speed of the lifts and the self-driving car on the ramps" onChange={(event) => useSettings.setState({ rideSpeed: Number(event.target.value) })} onPointerUp={blur} />
         <small>{rideSpeed < 0.55 ? 'Slow' : rideSpeed < 0.85 ? 'Easy' : 'Fast'}</small>
       </div>
+      )}
     </div>
   )
 }

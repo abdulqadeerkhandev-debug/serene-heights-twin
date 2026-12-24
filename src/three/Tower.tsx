@@ -40,6 +40,8 @@ import { carFor, type CarName } from '../lib/carModels'
 import { ParkedCars, type ParkedCar } from './cars'
 import { OpenFloor } from './Xray'
 import { Cctv } from './Cctv'
+import { useShow } from '../lib/showcase'
+import { Helicopter } from './Helicopter'
 import { Furniture } from './Furniture'
 import { useSettings } from '../lib/settings'
 import { cameraById, useCctv } from '../lib/cctv'
@@ -221,7 +223,7 @@ const STATUS_LABEL: Record<FloorStatus, string> = {
   planned: 'Planned',
 }
 
-function LevelModel({ item, open, inside, here, near, raise, ghost }: { near: boolean; item: StackItem; open: boolean; inside: boolean; here: boolean; raise: number; ghost: 'off' | GhostLook }) {
+function LevelModel({ item, open, shown, inside, here, near, raise, ghost }: { near: boolean; item: StackItem; open: boolean; shown: boolean; inside: boolean; here: boolean; raise: number; ghost: 'off' | GhostLook }) {
   const plates = useProjectStore((state) => state.doorStock)
   const watched = useCctv((state) => state.on && state.looking && cameraById(state.id)?.index === item.index)
   const { floor, h, index } = item
@@ -260,7 +262,7 @@ function LevelModel({ item, open, inside, here, near, raise, ghost }: { near: bo
       {ghost === 'off' && !open && <Merged items={bare ? openViewOf(index).shell : solid.shell} clear={here} />}
       {ghost === 'off' && <Merged items={solid.core} />}
       {inside && ghost === 'off' && <Merged items={bare ? openViewOf(index).inside : insideOf(index)} shadows={false} />}
-      {ghost === 'off' && (here || open || watched || (index >= STREET_INDEX && index <= STREET_INDEX + 1)) && <Furniture index={index} following={here} front={!here && !open && !watched} />}
+      {ghost === 'off' && (here || open || watched || shown || (index >= STREET_INDEX && index <= STREET_INDEX + 1)) && <Furniture index={index} following={here} front={!here && !open && !watched && !shown} />}
       {inside && ghost === 'off' && !open && floor.zone === 'shop' && <ShopSigns index={index} />}
       {inside && ghost === 'off' && (playing || open || index > STREET_INDEX + 1) && <Wayfinding index={index} boards={!open} />}
       {near && playing && plates && <DoorPlates index={index} />}
@@ -402,13 +404,18 @@ export function Tower() {
   const ghost = useCctv((state) => state.on && state.view !== 'cameras') && !playing
   const netIndex = useCctv((state) => (state.view === 'tour' ? (STEPS[state.step].index ?? null) : state.view === 'network' ? state.floor : null))
   const lookIndex = useCctv((state) => (state.on && state.looking ? (cameraById(state.id)?.index ?? null) : null))
+  // The self-moving view looks at one floor's rooms, and at the terrace from above.
+  const showIndex = useShow((state) => state.index)
+  const showing = useShow((state) => state.leg !== null)
+  const terrace = showing || (playing && hud.mode === 'fly')
   const insideSet = useMemo(() => {
     const set = new Set<number>([0, STREET_INDEX, STREET_INDEX + 1])
     if (opened !== null) set.add(opened)
     if (lookIndex !== null) set.add(lookIndex)
+    if (showIndex !== null) set.add(showIndex)
     if (here >= 0) for (const i of [here - 1, here, here + 1]) if (i >= 0 && i < STACK.length) set.add(i)
     return set
-  }, [opened, here, lookIndex])
+  }, [opened, here, lookIndex, showIndex])
 
   // Building all 24 levels at once would freeze the page; feed them in.
   const [ready, setReady] = useState(5)
@@ -419,7 +426,7 @@ export function Tower() {
   }, [ready])
 
   // Cars on the visitor's floor and the ones either side are drawn in full detail.
-  const close = opened ?? (playing ? Math.max(here, STREET_INDEX) : lookIndex)
+  const close = opened ?? (playing ? Math.max(here, STREET_INDEX) : (showIndex ?? lookIndex))
   const parked = useMemo(() => {
     const sets = new Map<string, { name: CarName; near: boolean; cars: ParkedCar[] }>()
     for (const item of STACK) {
@@ -443,6 +450,7 @@ export function Tower() {
           key={item.floor.id}
           item={item}
           open={item.index === opened}
+          shown={item.index === showIndex || (terrace && item.index === ROOF_INDEX)}
           inside={insideSet.has(item.index)}
           ghost={!ghost ? 'off' : netIndex === item.index ? 'strong' : netIndex === null ? 'faint' : 'dim'}
           here={item.index === here}
@@ -453,6 +461,7 @@ export function Tower() {
       {!ghost && parked.map(([key, set]) => <ParkedCars key={key} name={set.name} near={set.near} cars={set.cars} />)}
       {!ghost && <Lifts raiseFrom={opened} />}
       {!ghost && opened !== 9 && ready > 9 && <FacadePine raise={opened !== null && opened < 9 ? OPEN_GAP : 0} />}
+      {!ghost && ready >= STACK.length && <Helicopter raise={opened !== null && opened < ROOF_INDEX ? OPEN_GAP : 0} />}
       {opened === null && !ghost && <RampSigns />}
       {!ghost && opened !== 3 && opened !== 4 && <FacadeLogo raise={opened !== null && opened < 3 ? OPEN_GAP : 0} />}
       {ghost && <Network />}

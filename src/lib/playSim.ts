@@ -4,6 +4,7 @@ import { isInsideLift, liftNear, liftStates, resetLifts, sendLift, tickLifts, ty
 import {
   RAMP,
   RAMP_LENGTH_FT,
+  ROOF_INDEX,
   STACK,
   STREET_INDEX,
   FT,
@@ -20,6 +21,7 @@ import {
 } from './towerLayout'
 import { useSettings } from './settings'
 import { crowd } from './crowd'
+import { heli } from './heli'
 import { announceCall } from './voice'
 import { LANES } from './street'
 import { INITIAL_UNITS } from '../data/project'
@@ -31,7 +33,7 @@ import { levelParts, unitDoor, type Part } from './levelParts'
  * car really gets from the road to the top deck.
  */
 
-export type PlayMode = 'drive' | 'walk'
+export type PlayMode = 'drive' | 'walk' | 'fly'
 
 export interface PlayInput {
   forward: boolean
@@ -42,6 +44,8 @@ export interface PlayInput {
   run: boolean
   /** Steering from the on-screen stick, 1 is full left. */
   turn?: number
+  /** The stick pushed forward or pulled back, -1..1, for flying. */
+  ahead?: number
 }
 
 export interface CarState {
@@ -146,7 +150,32 @@ export class PlaySim {
     if (clear) Object.assign(this.person, clear)
   }
 
+  /** At the controls of the helicopter on the roof. */
+  startFly(): void {
+    this.mode = 'fly'
+    this.auto = null
+    if (!heli.landed) heli.reset()
+    this.say(heli.rotor < 1 ? 'Starting the engine…' : 'Hold Space, or Up, to take off.', 4.5)
+  }
+
+  nearHeli(): boolean {
+    return heli.landed && Math.hypot(this.person.x - heli.x, this.person.z - heli.z) < 5 && Math.abs(this.person.y - heli.y) < 1.2
+  }
+
+  /** Out on to the roof beside the helicopter. False while it is in the air. */
+  private leaveHeli(): boolean {
+    if (!heli.landed) return false
+    const spot = clearSpotNear(heli.x, STACK[ROOF_INDEX].y, heli.z, heli.heading)
+    if (spot) {
+      this.person = { ...spot, yaw: heli.heading, look: 0, moving: 0 }
+      this.mode = 'walk'
+    } else this.startWalk(ROOF_INDEX)
+    this.say('You are on the roof. Press F beside the helicopter to fly again.', 5)
+    return true
+  }
+
   place(): { x: number; y: number; z: number; index: number | null } {
+    if (this.mode === 'fly') return { x: heli.x, y: heli.y, z: heli.z, index: heli.landed ? ROOF_INDEX : null }
     const body = this.mode === 'drive' ? this.car : this.person
     const index = insideTower(body.x, body.z) ? (entryRampAt(body.x, body.y, body.z)?.level ?? levelIndexAt(body.y, 0.9)) : null
     return { x: body.x, y: body.y, z: body.z, index }
@@ -162,6 +191,7 @@ export class PlaySim {
    * step out into, so the visit itself should end.
    */
   stepOut(): boolean {
+    if (this.mode === 'fly') return this.leaveHeli()
     if (this.mode !== 'drive' || this.place().index === null) return false
     const { index } = this.place()
     const spot = clearSpotNear(this.car.x, this.car.y, this.car.z, this.car.heading)
@@ -333,6 +363,14 @@ export class PlaySim {
 
   /** F: get out of the car, or back into it. */
   toggleSeat(): void {
+    if (this.mode === 'fly') {
+      if (!this.leaveHeli()) this.say('Land first: press Fly me back to the helipad.')
+      return
+    }
+    if (this.mode === 'walk' && this.nearHeli()) {
+      this.startFly()
+      return
+    }
     if (this.mode === 'drive') {
       if (this.auto) {
         this.say('The car is driving itself. Press S to take over, then stop to get out.')
@@ -516,6 +554,19 @@ export class PlaySim {
     }
     const p = this.person
     tickLifts(dt, this.mode === 'walk' ? p : null)
+    if (this.mode === 'fly') {
+      const one = (v: number) => Math.max(-1, Math.min(1, v))
+      heli.step(dt, {
+        ahead: input.ahead || (input.forward ? 1 : 0) - (input.back ? 1 : 0),
+        turn: one(input.turn ?? (input.left ? 1 : 0) - (input.right ? 1 : 0)),
+        climb: (input.brake ? 1 : 0) - (input.run ? 1 : 0),
+        top: useSettings.getState().topSpeed / 3.6,
+      })
+      if (heli.note) this.say(heli.note, 5)
+      heli.note = null
+      return
+    }
+    heli.idle(dt)
     if (this.mode === 'walk') this.stepWalk(dt, input)
     else {
       this.stepCar(dt, input)

@@ -10,6 +10,7 @@ import {
   HALF_W,
   RAMP,
   REAR_FACE,
+  ROOF_INDEX,
   SHOP_PAIRS,
   STACK,
   STAIRS,
@@ -230,7 +231,7 @@ function outOfBox(b: Box2, x: number, z: number, r: number): Push | null {
   return { x: 0, z: far + r }
 }
 
-function outOfPolygon(pts: Array<[number, number]>, x: number, z: number, r: number): Push | null {
+export function outOfPolygon(pts: Array<[number, number]>, x: number, z: number, r: number): Push | null {
   let inside = false
   let best = Infinity
   let nx = 0
@@ -255,6 +256,11 @@ function outOfPolygon(pts: Array<[number, number]>, x: number, z: number, r: num
   return best < r ? { x: nx * (r - best), z: nz * (r - best) } : null
 }
 
+/** Where the helicopter stands on the roof; `heli.ts` keeps it up to date. */
+export const parkedHeli = { x: 0, z: 0, heading: 0, here: false }
+/** Its cabin and tail as circles: distance along it, and radius. */
+const HELI_BODY = [[-7, 0.5], [-6, 0.5], [-5, 0.5], [-4, 0.6], [-3, 0.7], [-2, 1], [-0.8, 1.4], [0.6, 1.45], [2, 1.3], [3.4, 0.9]]
+
 /** Visit every push that applies to a circle at this place and height. */
 function pushes(x: number, y: number, z: number, r: number, apply: (p: Push) => void): void {
   if (y < 4 && z > wz(ENTRY_Z) && z < FRONT_FACE + 2) {
@@ -271,6 +277,14 @@ function pushes(x: number, y: number, z: number, r: number, apply: (p: Push) => 
       if (!blocks(b, dy)) continue
       const p = outOfBox(b, x, z, r)
       if (p) apply(p)
+    }
+    if (index === ROOF_INDEX && parkedHeli.here && Math.hypot(x - parkedHeli.x, z - parkedHeli.z) < 10) {
+      for (const [along, wide] of HELI_BODY) {
+        const dx = x - parkedHeli.x - Math.sin(parkedHeli.heading) * along
+        const dz = z - parkedHeli.z - Math.cos(parkedHeli.heading) * along
+        const d = Math.hypot(dx, dz)
+        if (d < wide + r) apply({ x: ((dx || 1e-3) / (d || 1)) * (wide + r - d), z: (dz / (d || 1)) * (wide + r - d) })
+      }
     }
     for (const lift of liftStates) {
       if (!lift.def.stops.includes(index)) continue

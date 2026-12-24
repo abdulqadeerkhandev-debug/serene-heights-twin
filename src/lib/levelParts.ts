@@ -27,6 +27,7 @@ import {
   type UnitBay,
 } from './towerLayout'
 import { ENTRY_RAMPS } from './entrance'
+import { furnishTerrace } from './terrace'
 import { furnishOffice, furnishResidence, furnishShop, type Put } from './interiors'
 
 /**
@@ -154,6 +155,7 @@ function build(index: number): LevelParts {
 
   if (zone === 'roof') {
     buildRoof(put, box)
+    furnishTerrace({ put, place: (item) => items.push(item) })
     addCores(index, put, box, 2.9)
     return finish()
   }

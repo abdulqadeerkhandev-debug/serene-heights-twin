@@ -6,6 +6,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { asset } from '../lib/assets'
 import { GUARD, PEOPLE, crowd, serviceRoad, type PersonName } from '../lib/crowd'
 import { clearLine } from '../lib/ground'
+import { showEye, useShow } from '../lib/showcase'
+import { heli } from '../lib/heli'
 import { play } from '../lib/playSim'
 import { useSettings } from '../lib/settings'
 import { useProjectStore } from '../store/useProjectStore'
@@ -228,14 +230,15 @@ export function People() {
   useFrame((_, delta) => {
     if (!active || !on) return
     if (!driving) {
-      crowd.step(Math.min(delta, 0.05), null, WATCHING, null)
+      const { index } = useShow.getState()
+      crowd.step(Math.min(delta, 0.05), index, index === null ? WATCHING : { ...showEye, heading: 0, car: false }, null)
       return
     }
     const { index, x, y, z } = play.place()
-    const walk = play.mode === 'walk'
+    const walk = play.mode !== 'drive'
     const c = play.car
     const car = { x: c.x, y: c.y, z: c.z, heading: c.heading, car: true, speed: walk ? 0 : c.speed }
-    crowd.step(Math.min(delta, 0.05), index, walk ? { x, y, z, heading: play.person.yaw, car: false } : car, walk ? car : null)
+    crowd.step(Math.min(delta, 0.05), index, walk ? { x, y, z, heading: play.mode === 'fly' ? heli.heading : play.person.yaw, car: false } : car, walk ? car : null)
   }, -1)
   if (!active) return null
   const guard = ready.get('guard')

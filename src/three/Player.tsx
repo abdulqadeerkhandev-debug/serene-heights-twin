@@ -5,8 +5,9 @@ import { FLOORS } from '../data/project'
 import { driveInput, playRequest, releaseDriveInput, resetDriveHud, setDriveCommandHandler, setDriveHud, type DriveCommand } from '../lib/drive'
 import { clearLine, insideTower } from '../lib/ground'
 import { liftStates } from '../lib/lifts'
+import { heli, inBuilding } from '../lib/heli'
 import { play, resetPlay } from '../lib/playSim'
-import { STACK, levelIndexAt } from '../lib/towerLayout'
+import { ROOF_INDEX, STACK, levelIndexAt } from '../lib/towerLayout'
 import { useDaylight } from '../lib/daylight'
 import { unitNear } from '../lib/wayfinding'
 import { useProjectStore } from '../store/useProjectStore'
@@ -42,7 +43,7 @@ const typing = (target: EventTarget | null): boolean =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))
 
 /** Let a check script read and step the live simulation in development. */
-if (import.meta.env.DEV) Object.assign(window, { __play: play, __lifts: liftStates, __store: useProjectStore, __set: useSettings, __sound: soundState })
+if (import.meta.env.DEV) Object.assign(window, { __play: play, __heli: heli, __lifts: liftStates, __store: useProjectStore, __set: useSettings, __sound: soundState })
 
 export function Player() {
   const { camera, gl } = useThree()
@@ -50,6 +51,7 @@ export function Player() {
   const tilt = useRef<THREE.Group>(null)
   const wheels = useRef<Array<THREE.Group | null>>([])
   const lamp = useRef<THREE.PointLight>(null)
+  const rig = useRef<THREE.Group>(null)
   const chase = useRef<'chase' | 'bonnet'>('chase')
   const spin = useRef(0)
   const hudClock = useRef(1)
@@ -61,6 +63,7 @@ export function Player() {
   const follow = useRef({ heading: 0, dist: 7 })
   const model = useCar(MY_CAR)
   /** Where the mouse has turned the view, and the wheel's zoom. */
+  const flight = useRef({ heading: 0, dist: 16 })
   const glance = useRef({ yaw: 0, pitch: 0, zoom: 1, held: false })
   const roomLamps = useRef<Array<THREE.PointLight | null>>([])
   const beams = useRef<Array<THREE.SpotLight | null>>([])
@@ -81,11 +84,14 @@ export function Player() {
     const perspective = camera as THREE.PerspectiveCamera
     const old = { fov: perspective.fov, near: perspective.near }
     const begin = () => {
-      if (playRequest.mode !== 'resume') resetPlay(playRequest.mode === 'walk')
+      if (playRequest.mode !== 'resume') resetPlay(playRequest.mode !== 'drive')
+      if (playRequest.mode !== 'fly' && !heli.landed) heli.reset()
       // Otherwise Space would press the toolbar button that started this.
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
       if (playRequest.mode === 'walk') play.startWalk(playRequest.levelIndex, playRequest.unitId)
       if (playRequest.mode === 'resume') play.resume()
+      if (playRequest.mode === 'fly') play.startFly()
+      Object.assign(glance.current, { yaw: 0, pitch: 0, zoom: 1 })
       fresh.current = true
     }
     begin()
@@ -97,10 +103,15 @@ export function Player() {
         fresh.current = true
       } else if (command === 'lift') {
         if (play.mode === 'walk') play.callLift()
-        else play.driveTo(1)
-      } else if (command === 'liftDown') play.driveTo(-1)
+        else if (play.mode === 'drive') play.driveTo(1)
+      } else if (command === 'liftDown') {
+        if (play.mode === 'drive') play.driveTo(-1)
+      }
       else if (command === 'camera') chase.current = chase.current === 'chase' ? 'bonnet' : 'chase'
-      else if (command === 'reset') play.recover()
+      else if (command === 'reset') {
+        if (play.mode === 'fly') heli.goHome()
+        else play.recover()
+      }
       else if (command === 'restart') begin()
       else if (command === 'resume') {
         if (play.mode === 'walk') play.resume()
@@ -134,6 +145,12 @@ export function Player() {
     const onKey = (event: KeyboardEvent, down: boolean) => {
       if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return
       const walking = play.mode === 'walk'
+      // In the air E and Q climb and sink, like Space and Shift.
+      if (event.code === 'KeyE' || event.code === 'KeyQ') {
+        const control = event.code === 'KeyE' ? 'brake' : 'run'
+        if (play.mode === 'fly' || !down) driveInput[control] = down
+        if (play.mode === 'fly') return
+      }
       if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
         event.preventDefault()
         const left = event.code === 'ArrowLeft'
@@ -193,7 +210,7 @@ export function Player() {
       if (play.mode !== 'walk') {
         const eye = glance.current
         eye.yaw += (event.clientX - lx) * -0.006
-        eye.pitch = Math.max(-0.12, Math.min(0.9, eye.pitch + (event.clientY - ly) * 0.004))
+        eye.pitch = Math.max(play.mode === 'fly' ? -0.45 : -0.12, Math.min(0.9, eye.pitch + (event.clientY - ly) * 0.004))
         lx = event.clientX
         ly = event.clientY
         return
@@ -229,7 +246,8 @@ export function Player() {
       el.removeEventListener('wheel', wheel)
       horn(false)
       hush()
-      setSoundScene({ mode: 'view', indoor: false, height: 30, speed: 0 })
+      if (!heli.landed) heli.reset()
+      setSoundScene({ mode: 'view', indoor: false, height: 30, speed: 0, rotor: 0 })
       window.removeEventListener('pointermove', pointerMove)
       window.removeEventListener('pointerup', pointerUp)
       window.removeEventListener('pointercancel', pointerUp)
@@ -242,6 +260,7 @@ export function Player() {
   useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
     const walking = play.mode === 'walk'
+    const flying = play.mode === 'fly'
     if (walking) play.person.yaw += ((driveInput.turnLeft ? 1 : 0) - (driveInput.turnRight ? 1 : 0)) * 1.9 * dt
     const { stickX: sx, stickY: sy } = driveInput
     if (walking) play.person.yaw -= sx * 1.7 * dt
@@ -251,8 +270,9 @@ export function Player() {
       back: driveInput.back || sy < -0.2,
       left: driveInput.left || (!walking && sx < -0.2),
       right: driveInput.right || (!walking && sx > 0.2),
-      run: driveInput.run || sy > 0.94,
+      run: driveInput.run || (!flying && sy > 0.94),
       turn: walking || sx === 0 ? undefined : -sx,
+      ahead: flying && sy !== 0 ? sy : undefined,
     })
 
     const c = play.car
@@ -268,20 +288,31 @@ export function Player() {
 
     // Look round from the car with the mouse; it swings back once under way
     const eye = glance.current
-    if (!eye.held && Math.abs(c.speed) > 1.5) {
+    if (!eye.held && Math.abs(flying ? heli.speed : c.speed) > 1.5) {
       eye.yaw *= Math.exp(-2.2 * dt)
       eye.pitch *= Math.exp(-2.2 * dt)
     }
 
     // Headlights, tail lamps and brake lights
     const on = !walking && (lights.current.by ?? lights.current.night > 0.25)
-    myLamps.head.emissiveIntensity = on ? 3.2 : 0
-    const braking = !walking && Math.abs(c.speed) > 0.3 && (driveInput.brake || (driveInput.back && c.speed > 0))
-    myLamps.tail.emissiveIntensity = braking ? 3.4 : on ? 1.1 : 0
-    for (const beam of beams.current) if (beam) beam.intensity = on ? 1500 : 0
+    myLamps.head.emissiveIntensity = on && !flying ? 3.2 : 0
+    const braking = !walking && !flying && Math.abs(c.speed) > 0.3 && (driveInput.brake || (driveInput.back && c.speed > 0))
+    myLamps.tail.emissiveIntensity = braking ? 3.4 : on && !flying ? 1.1 : 0
+    for (const beam of beams.current) if (beam) beam.intensity = on ? (flying ? 9000 : 1500) : 0
+    // The same two lamps serve the car and the helicopter, so no material recompiles.
+    if (rig.current) {
+      if (flying) {
+        rig.current.position.set(heli.x, heli.y, heli.z)
+        rig.current.rotation.set(heli.pitch + 0.42, heli.heading, 0, 'YXZ')
+      } else {
+        rig.current.position.set(c.x, c.y + 0.02, c.z)
+        rig.current.rotation.set(-c.pitch, c.heading, 0, 'YXZ')
+      }
+    }
+    for (const beam of beams.current) if (beam) beam.distance = flying ? 150 : 60
 
     const perspective = camera as THREE.PerspectiveCamera
-    const fov = walking ? 66 * eye.zoom : (chase.current === 'bonnet' ? 64 : 56) + Math.min(12, Math.abs(c.speed) * 0.25)
+    const fov = walking ? 66 * eye.zoom : flying ? 58 + Math.min(8, heli.speed * 0.16) : (chase.current === 'bonnet' ? 64 : 56) + Math.min(12, Math.abs(c.speed) * 0.25)
     if (Math.abs(perspective.fov - fov) > 0.1 || perspective.near !== 0.08) {
       perspective.fov = fov
       perspective.near = 0.08
@@ -302,6 +333,28 @@ export function Player() {
       const flat = Math.cos(p.look)
       camAt.set(p.x + Math.sin(p.yaw) * flat, camPos.y + Math.sin(p.look), p.z + Math.cos(p.yaw) * flat)
       camera.lookAt(camAt)
+    } else if (flying && chase.current === 'bonnet') {
+      const a = heli.heading + eye.yaw
+      camera.position.set(heli.x + Math.sin(heli.heading) * 4.7, heli.y + 1.25 - Math.sin(heli.pitch) * 4.7, heli.z + Math.cos(heli.heading) * 4.7)
+      camera.lookAt(camera.position.x + Math.sin(a) * 9, camera.position.y - 1.5 - Math.tan(heli.pitch) * 5 - eye.pitch * 9, camera.position.z + Math.cos(a) * 9)
+      camera.rotateZ(-heli.roll * 0.7)
+    } else if (flying) {
+      const f = flight.current
+      if (cut) f.heading = heli.heading
+      f.heading += Math.atan2(Math.sin(heli.heading - f.heading), Math.cos(heli.heading - f.heading)) * (1 - Math.exp(-2.4 * dt))
+      const a = f.heading + eye.yaw
+      const want = (15 + Math.min(5, heli.speed * 0.1)) * eye.zoom
+      const slope = 0.36 + eye.pitch
+      // Come closer rather than end up inside a building
+      let free = want
+      for (let d = 4; d <= want; d += 1) {
+        if (!inBuilding(heli.x - Math.sin(a) * d, heli.y + 1.8 + slope * d, heli.z - Math.cos(a) * d)) continue
+        free = Math.max(4, d - 1)
+        break
+      }
+      f.dist = cut ? free : f.dist + (free - f.dist) * Math.min(1, dt * (free < f.dist ? 12 : 2))
+      camera.position.set(heli.x - Math.sin(a) * f.dist, heli.y + 1.8 + slope * f.dist, heli.z - Math.cos(a) * f.dist)
+      camera.lookAt(heli.x + Math.sin(a) * 7, heli.y + 2.6, heli.z + Math.cos(a) * 7)
     } else if (chase.current === 'bonnet') {
       const sin = Math.sin(c.heading)
       const cos = Math.cos(c.heading)
@@ -354,10 +407,11 @@ export function Player() {
       if (s) l.position.set(s.x, s.y, s.z)
     })
     setSoundScene({
-      mode: walking ? 'walk' : 'drive',
-      speed: c.speed,
-      throttle: !walking && (play.auto !== null || driveInput.forward || Math.abs(sy) > 0.2),
-      indoor: place.index !== null,
+      mode: play.mode,
+      speed: flying ? heli.speed : c.speed,
+      rotor: heli.rotor * (flying ? 1 : 1 / (1 + Math.hypot(place.x - heli.x, place.y - heli.y, place.z - heli.z) * 0.12)),
+      throttle: play.mode === 'drive' && (play.auto !== null || driveInput.forward || Math.abs(sy) > 0.2),
+      indoor: place.index !== null && place.index !== ROOF_INDEX,
       height: Math.max(0, place.y),
       moving: walking ? play.person.moving : 0,
       night: lights.current.night,
@@ -378,19 +432,28 @@ export function Player() {
     if (!prompt && walking) {
       if (riding) prompt = riding.target !== null ? `Going to ${STACK[riding.target].floor.code}` : 'Choose a floor below. The doors open when you arrive.'
       else if (ahead) prompt = ahead.level === place.index && ahead.target === null ? `${ahead.def.name}: walk in` : `Press E to call ${ahead.def.name.toLowerCase()}`
+      else if (play.nearHeli()) prompt = 'Press F to get into the helicopter and fly'
       else if (near) prompt = 'Press F to get into your car'
     }
-    if (!prompt && !walking && !play.auto) {
+    if (!prompt && flying) {
+      if (heli.landed) prompt = heli.rotor < 1 ? 'Starting the engine…' : 'Hold Space, or Up, to take off'
+      else if (heli.auto) prompt = 'Flying back to the helipad'
+      else if (heli.y < 26 && Math.hypot(heli.x, heli.z) < 90) prompt = 'Serene Heights is right beside you. Climb, or let it fly you back'
+    }
+    if (!prompt && play.mode === 'drive' && !play.auto) {
       if (Math.abs(c.speed) < 0.5 && place.index !== null) prompt = 'Press F to get out and walk'
       else if (place.index === null && Math.abs(c.x) < 40 && c.z < 33) prompt = 'Take the right-hand ramp in. E drives you up to parking, Q to the lower ground'
     }
     setDriveHud({
       mode: play.mode,
-      speed: Math.abs(c.speed) * 3.6,
+      speed: (flying ? heli.speed : Math.abs(c.speed)) * 3.6,
+      height: flying ? Math.round(heli.y) : 0,
+      landed: heli.landed,
+      nearHeli: walking && play.nearHeli(),
       levelId,
       prompt,
       camera: chase.current,
-      auto: play.auto !== null,
+      auto: flying ? heli.auto !== null : play.auto !== null,
       lights: on,
       nearCar: near,
       unitId: place.index === null || play.ridingLift() ? null : (unitNear(place.index, place.x, place.z)?.unit.id ?? null),
@@ -423,6 +486,9 @@ export function Player() {
               </group>
             </group>
           ))}
+        </group>
+      </group>
+      <group ref={rig}>
           {[-1, 1].map((side, i) => (
             <group key={side}>
               <primitive object={aims[i]} />
@@ -441,7 +507,6 @@ export function Player() {
               />
             </group>
           ))}
-        </group>
       </group>
       {[0, 1, 2].map((i) => (
         <pointLight

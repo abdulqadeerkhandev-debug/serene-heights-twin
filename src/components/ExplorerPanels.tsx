@@ -1,6 +1,6 @@
 import { SoundButton } from './PlayPads'
 import { useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Box, Building, Building2, Camera, Car, Check, ChevronRight, Clapperboard, Ellipsis, Eye, EyeOff, Footprints, Home, Info, Layers, Lock, Mail, MessageSquareText, PanelLeft, Phone, Play, RotateCcw, Ruler, ScanEye, Store, TreePine, X } from 'lucide-react'
+import { Helicopter, ArrowUpRight, Box, Building, Building2, Camera, Car, Check, ChevronRight, Clapperboard, Ellipsis, Eye, EyeOff, Footprints, Home, Info, Layers, Lock, Mail, MessageSquareText, PanelLeft, Phone, Play, RotateCcw, Ruler, ScanEye, Store, TreePine, X } from 'lucide-react'
 import {
   FLOORS,
   PROJECT,
@@ -12,6 +12,7 @@ import {
   type UnitStatus,
   type ZoneId,
 } from '../data/project'
+import { startShow } from '../lib/showcase'
 import {
   formatArea,
   formatPkr,
@@ -244,7 +245,6 @@ const carPlace = (at: string | null): string => {
 export function StageToolbar() {
   const focusFront = useProjectStore((state) => state.focusFront)
   const resetView = useProjectStore((state) => state.resetView)
-  const showWhole = useProjectStore((state) => state.showWhole)
   const panelsOpen = useProjectStore((state) => state.panelsOpen)
   const toggleRails = useProjectStore((state) => state.toggleRails)
   const surroundings = useProjectStore((state) => state.surroundings)
@@ -256,6 +256,7 @@ export function StageToolbar() {
   const driveMode = useProjectStore((state) => state.driveMode)
   const startDrive = useProjectStore((state) => state.startDrive)
   const startWalk = useProjectStore((state) => state.startWalk)
+  const startFly = useProjectStore((state) => state.startFly)
   const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
   const selectedFloor = FLOORS.find((floor) => floor.id === selectedFloorId)
   const leaveDrive = useProjectStore((state) => state.leaveDrive)
@@ -325,7 +326,7 @@ export function StageToolbar() {
             title="Drive from Main Boulevard into the building and up the ramp to the parking decks"
           >
             <Car size={14} />
-            {!driveMode ? 'Drive the tower' : hud.mode === 'walk' ? 'Exit walk' : hud.levelId ? 'Exit car here' : 'Exit drive'}
+            {!driveMode ? 'Drive the tower' : hud.mode === 'walk' ? 'Exit walk' : hud.mode === 'fly' ? (hud.landed ? 'Get out here' : 'End flight') : hud.levelId ? 'Exit car here' : 'Exit drive'}
           </button>
           )}
           {features.drive && canRender3d && (driveMode ? hud.mode === 'walk' && hud.carAt : pausedDrive) && (
@@ -343,6 +344,12 @@ export function StageToolbar() {
           >
             <Footprints size={14} />
             {selectedFloor ? `Walk ${selectedFloor.code}` : 'Walk'}
+          </button>
+          )}
+          {features.drive && canRender3d && !driveMode && (
+          <button type="button" className="tool-btn tool-btn--fly" onClick={startFly} title="Take off from the rooftop helipad and fly round the tower yourself">
+            <Helicopter size={14} />
+            Fly
           </button>
           )}
           {features.drive && canRender3d && !driveMode && <TourButton />}
@@ -370,7 +377,7 @@ export function StageToolbar() {
           )}
           {more && !driveMode && (
             <>
-              <button type="button" className="tool-btn" onClick={showWhole}>
+              <button type="button" className="tool-btn" onClick={startShow} title="From the front, then round the building and through its floors by itself. Any key or mouse movement stops it.">
                 <Building size={14} />
                 Whole building
               </button>
@@ -390,7 +397,9 @@ export function StageToolbar() {
             </>
           )}
           <span className="orbit-hint">
-            {driveMode
+            {driveMode && hud.mode === 'fly'
+              ? 'Space up · Shift down · W S forward and back · A D turn · R flies you back to the helipad · Esc exits'
+              : driveMode
               ? 'W A S D to move · E drives you up a deck, or calls the lift on foot · F gets in and out of the car · Esc exits'
               : xray !== 'off'
                 ? 'One floor is open · gold = available · click a unit for its details, or another floor to open that one'
@@ -945,7 +954,7 @@ function RightPanel() {
               <Info size={15} />
               <p>
                 {floor.zone === 'roof'
-                  ? 'Helipad, four generators (3,500 kW), two 15,000-gallon tanks and roof plant. No saleable inventory is assigned to this level.'
+                  ? 'Helipad, four generators (3,500 kW), two 15,000-gallon tanks and roof plant. No saleable inventory is assigned to this level. The terrace restaurant in the 3D model is a sample, not on the drawings.'
                   : floor.zone === 'hall'
                     ? 'The drawings show this level as one open hall with no units on it. Its use has not been confirmed by the developer.'
                     : 'Parking is operated as a shared building facility with a ramp loop and three lifts. Bays are allocated on request rather than sold as units.'}

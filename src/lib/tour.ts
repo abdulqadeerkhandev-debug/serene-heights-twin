@@ -120,7 +120,7 @@ export const TOUR: TourStep[] = [
   },
   {
     title: 'The roof',
-    text: 'The helipad and rooftop, as the drawings and the launch film show them.',
+    text: 'The helipad and rooftop, as the drawings and the launch film show them. Press Fly later to take the helicopter up yourself.',
     seconds: 10,
     enter: () => orbit(() => store().viewFloor('l24')),
   },

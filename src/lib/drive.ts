@@ -9,7 +9,7 @@ import { useSyncExternalStore } from 'react'
  */
 
 export interface DriveHudState {
-  mode: 'drive' | 'walk'
+  mode: 'drive' | 'walk' | 'fly'
   /** km/h, absolute value. */
   speed: number
   /** Floor id the visitor is on, or null outside the tower. */
@@ -25,6 +25,11 @@ export interface DriveHudState {
   lift: { name: string; inside: boolean; moving: boolean; stops: number[]; level: number } | null
   /** On foot and close enough to get into the car. */
   nearCar: boolean
+  /** On foot beside the helicopter. */
+  nearHeli: boolean
+  /** Flying: metres above the road, and whether it stands on the pad. */
+  height: number
+  landed: boolean
   /** The unit alongside or around the visitor. */
   unitId: string | null
   /** In a sample home with a television. */
@@ -43,6 +48,9 @@ const INITIAL: DriveHudState = {
   lights: false,
   lift: null,
   nearCar: false,
+  nearHeli: false,
+  height: 0,
+  landed: true,
   unitId: null,
   tv: false,
   carAt: null,
@@ -104,7 +112,7 @@ export function releaseDriveInput(): void {
 }
 
 /** What the next session should start as: in the car, or on foot at a level. */
-export const playRequest: { mode: 'drive' | 'walk' | 'resume'; levelIndex: number | null; unitId: string | null } = {
+export const playRequest: { mode: 'drive' | 'walk' | 'resume' | 'fly'; levelIndex: number | null; unitId: string | null } = {
   mode: 'drive',
   levelIndex: null,
   unitId: null,
@@ -143,6 +151,19 @@ export const DRIVE_KEYS: Array<{ keys: string[]; label: string }> = [
   { keys: ['Esc'], label: 'Get out (inside), or end the drive' },
 ]
 
+export const FLY_KEYS: Array<{ keys: string[]; label: string }> = [
+  { keys: ['Space'], label: 'Up, and take off' },
+  { keys: ['Shift'], label: 'Down, and land on the helipad' },
+  { keys: ['W', 'S'], label: 'Forward and back' },
+  { keys: ['A', 'D', '←', '→'], label: 'Turn' },
+  { keys: ['R'], label: 'Fly me back to the helipad' },
+  { keys: ['F'], label: 'Get out, once landed' },
+  { keys: ['C'], label: 'Outside / nose camera' },
+  { keys: ['L'], label: 'Landing light on or off' },
+  { keys: ['Mouse'], label: 'Drag to look round, wheel to zoom' },
+  { keys: ['Esc'], label: 'Get out (landed), or end the flight' },
+]
+
 export const WALK_KEYS: Array<{ keys: string[]; label: string }> = [
   { keys: ['W', 'S'], label: 'Walk' },
   { keys: ['A', 'D'], label: 'Side-step' },
@@ -151,7 +172,7 @@ export const WALK_KEYS: Array<{ keys: string[]; label: string }> = [
   { keys: ['Mouse'], label: 'Drag to look, wheel to zoom' },
   { keys: ['E'], label: 'Call the lift' },
   { keys: ['T'], label: 'Television on or off, in a home' },
-  { keys: ['F'], label: 'Get into your car' },
+  { keys: ['F'], label: 'Get into your car, or the helicopter on the roof' },
   { keys: ['V'], label: 'Continue the drive from any floor' },
   { keys: ['Esc'], label: 'Exit' },
 ]
