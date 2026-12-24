@@ -7,6 +7,7 @@ _Last updated: 24 December 2026._ For the owner and the sales team. The list of 
 | Part | What the buyer or team sees | Why it helps | State |
 | --- | --- | --- | --- |
 | **Clean view**, moving by itself | The camera shows the building, parking, shops, offices and restaurants in turn, without anyone touching it | Good for a reception screen or an exhibition stand. The offices and the roof restaurant are samples and say so |
+| **Photo** and **Record** | Save a picture or a video of the 3D view, with your own voice, to the Downloads folder | Record a walk or flight for one client, talk them through it, and send it on WhatsApp. Files say "3D model, illustrative" |
 | **Fly**, the rooftop helicopter | The visitor takes off from the helipad and flies round the tower | Shows the helipad, the height and the location in one go. The aircraft is an illustration, not part of the sale |
 | Guided tour, **Show me round** | The gallery presents itself in nine stops | Runs on a reception screen; a new salesperson can present on day one | Ready |
 | 3D tower and X-ray | Any floor opens, with its units | Answers "where is my unit?" at once | Ready, demo status |

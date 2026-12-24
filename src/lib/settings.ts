@@ -12,6 +12,8 @@ interface Settings {
   padOpacity: number
   /** Top speed on the road, km/h. */
   topSpeed: number
+  /** The microphone in recorded videos. */
+  recordVoice: boolean
   /** Facade stone hidden on the visitor's floor, to see the whole view. Not the design. */
   fullView: boolean
   roomLights: boolean
@@ -30,7 +32,7 @@ interface Settings {
 export const TOP_SPEEDS = [60, 120, 180]
 
 export const useSettings = create<Settings>()(
-  persist((): Settings => ({ sound: true, volume: 0.6, pads: true, padOpacity: 0.45, topSpeed: 120, fullView: false, roomLights: true, barriers: true, people: true, voice: true, voiceRate: 0.75, rideSpeed: 0.6 }), {
+  persist((): Settings => ({ sound: true, volume: 0.6, pads: true, padOpacity: 0.45, topSpeed: 120, fullView: false, roomLights: true, barriers: true, people: true, voice: true, voiceRate: 0.75, rideSpeed: 0.6, recordVoice: true }), {
     name: 'serene-heights-settings-v1',
     // The design as drawn is always what a new visit starts with.
     partialize: ({ fullView: _view, roomLights: _lights, ...rest }) => rest,

@@ -15,6 +15,7 @@ import { Liberty } from './Liberty'
 import { GulbergContext } from './GulbergContext'
 import { People } from './People'
 import { Player } from './Player'
+import { RecordSource } from './RecordSource'
 import { Site } from './Site'
 import { clearShow, cutToFront, setFrontAim, stepShow, useShow } from '../lib/showcase'
 import { BUILDING_HEIGHT, FRONT_FACE, TOWER_Z, stackItemFor } from '../lib/towerLayout'
@@ -316,6 +317,7 @@ function SceneContent() {
       <Tower />
       {driveMode && <Player />}
       <CameraRig />
+      <RecordSource />
     </>
   )
 }

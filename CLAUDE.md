@@ -73,6 +73,7 @@ src/
     interiors.ts     # illustrative shop and apartment furniture
     entrance.ts      # front ramps, steps, wells, ENTRY_FLOW (in/out direction)
     showcase.ts, terrace.ts  # the view that moves by itself; sample roof restaurant
+    record.ts        # photos and videos of the 3D view, saved to Downloads
     heli.ts          # the helicopter's flight, collisions and way home
     ground.ts, playSim.ts, lifts.ts   # surfaces, car/walker/autopilot, lifts (three-free)
     liberty.ts       # bend from Liberty Roundabout, service-road split, two U-turns
@@ -152,6 +153,9 @@ docs/  WHAT-WE-NEED (open requests), BUSINESS-GUIDE, ADMIN-CONTROL, COMPETITIVE-
   view and Whole building buttons and `H`, never by `setPureView` or `showWhole` (the guided tour and CCTV use those). `stopShow` leaves
   the camera where it is; the next camera goal calls `clearShow`. The front pose must stay level or above its target, or it never arrives.
 - **Roof restaurant** (`terrace.ts`): a sample, always labelled so; keep it under 3 m, below the helicopter's `ROOF_CLEAR`.
+- **Photo and video** (`record.ts` three-free, `RecordSource.tsx`, `Recorder.tsx`): `recordFrame` copies each finished frame to a flat canvas after
+  render, so page labels and panels are never in the file; the name and "3D model, illustrative" line are drawn on it and must stay. Sound comes
+  from `soundTap()` plus the microphone. Browser speech (`voice.ts`) and the TV's sound cannot be captured. Nothing is uploaded.
 - **Headlights:** two spot lights on the visitor's car follow `onNight`; L or the HUD button overrides. Keep them mounted
   at intensity 0 when off, or every material recompiles.
 - **Time from a room:** `TimeStrip` in `DriveHud`; `goToWindow()` picks a spot with a clear view. The toolbar's Walk button is hidden
@@ -166,7 +170,8 @@ docs/  WHAT-WE-NEED (open requests), BUSINESS-GUIDE, ADMIN-CONTROL, COMPETITIVE-
   `camerasOf(edits)`. Shop and home interiors are never filmed. Datasheet figures are typical values, not a brand's.
 - **Furniture** (`rooms.glb`, Poly Haven, CC0) is drawn only near a walker, on an opened floor, or on the floor a camera looks at.
 - **People** (`crowd.ts`): run only while driving or walking, on straight runs tested clear of walls (`lanesOn`). They walk round the car
-  and the visitor (`way`), step out of a moving car's path, and `giveWay` in `playSim.ts` brakes for them; nobody may ever touch the car
+  and the visitor (`way`), and the car has right of way: `play.route()` is the strip it is about to take (path or wheel curve), and anyone on it hurries to a `refuge`
+  even when the car is crawling. `giveWay` in `playSim.ts` slows only for the moment that takes; nobody may ever touch the car
   (`carGap`, `guard`). One person per floor waits at the lifts. Clicking somebody runs `talkTo` in `voice.ts`. The guard and booth (`BOOTH` in `ground.ts`, solid) follow the `barriers` setting and are suggestions.
 - **Voices** (`voice.ts`): browser speech, English, no files. `announce` listens to lifts and ramps; `voiceRate` and `rideSpeed` are in `settings.ts`.
 - **TV:** one shared `<video>`, parked in the page when not full screen, because a video taken off the page stops. The 34 s cut leaves out

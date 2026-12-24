@@ -27,6 +27,8 @@ export const setSoundScene = (patch: Partial<Scene>): void => void Object.assign
 interface Rig {
   ctx: AudioContext
   master: GainNode
+  /** Everything, as it goes to the speakers. */
+  out: AudioNode
   breeze: GainNode
   breezeTone: BiquadFilterNode
   road: GainNode
@@ -104,7 +106,7 @@ function build(): Rig {
   depth.gain.value = 0.45
   beat.connect(depth).connect(blades.gain)
   beat.start()
-  return { ctx, master, breeze, breezeTone, road, engine, engineTone, pistons, tyres, rotor, beat, noise }
+  return { ctx, master, out: limit, breeze, breezeTone, road, engine, engineTone, pistons, tyres, rotor, beat, noise }
 }
 
 /** Two notes together, as a car horn is. */
@@ -258,15 +260,26 @@ function tick(): void {
   }
 }
 
+function wakeRig(): Rig {
+  if (!rig) {
+    rig = build()
+    window.setInterval(tick, TICK * 1000)
+  }
+  if (rig.ctx.state === 'suspended') void rig.ctx.resume()
+  return rig
+}
+
+/** The gallery's sound, for a recording. Silent while the sound is off. Call it from a click or key. */
+export function soundTap(): { ctx: AudioContext; node: AudioNode } {
+  const { ctx, out } = wakeRig()
+  return { ctx, node: out }
+}
+
 /** Start on the first click or key, which is when browsers allow it. */
 export function armSound(): () => void {
   const wake = () => {
     if (!useSettings.getState().sound) return
-    if (!rig) {
-      rig = build()
-      window.setInterval(tick, TICK * 1000)
-    }
-    if (rig.ctx.state === 'suspended') void rig.ctx.resume()
+    wakeRig()
   }
   const events = ['pointerdown', 'keydown'] as const
   for (const name of events) window.addEventListener(name, wake)

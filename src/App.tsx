@@ -27,6 +27,7 @@ import { TvcTour } from './components/TvcTour'
 import { AvailabilityBoard, StockChip } from './components/AvailabilityBoard'
 import { DriveHud } from './components/DriveHud'
 import { CctvPanel, FloorFocusBar, PureBar, useCleanViewKey } from './components/ViewControls'
+import { Recorder } from './components/Recorder'
 import { Showcase } from './components/Showcase'
 import { useTenant } from './lib/tenant'
 import { GpuFallback, SceneErrorBoundary, supportsWebGL } from './three/GpuFallback'
@@ -122,6 +123,7 @@ export default function App() {
             </>
           )}
           {pure && !touring && <PureBar />}
+          {stageView === '3d' && webglReady && <Recorder />}
           {stageView === '3d' && <Showcase />}
           {stageView === '3d' && <GuidedTour />}
           {stageView === '3d' && driveMode && <TvFull />}

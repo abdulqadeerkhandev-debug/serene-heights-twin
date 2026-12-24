@@ -11159,3 +11159,130 @@
     font-size: 23px;
   }
 }
+
+/* Photo and video buttons */
+.recorder {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  z-index: 13;
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  max-width: calc(100vw - 28px);
+  pointer-events: none;
+}
+
+.recorder > *,
+.recorder__keys > * {
+  pointer-events: auto;
+}
+
+.recorder__keys {
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.stage:has(.right-rail) .recorder {
+  right: 402px;
+}
+
+.app-shell--pure .recorder:not(.is-recording):not(:has(.recorder__card, .recorder__note)) {
+  opacity: 0.35;
+  transition: opacity 0.2s;
+}
+
+.app-shell--pure .recorder:not(.is-recording):hover,
+.app-shell--pure .recorder:not(.is-recording):focus-within {
+  opacity: 1;
+}
+
+.recorder__stop {
+  border-color: #ff6a5c !important;
+  background: #8f1d16 !important;
+  color: #fff !important;
+}
+
+.recorder__time {
+  font-variant-numeric: tabular-nums;
+}
+
+.recorder__note {
+  max-width: 300px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(5, 14, 20, 0.86);
+  color: #f0e6d0;
+  font-size: 12px;
+}
+
+.recorder__card {
+  display: grid;
+  gap: 7px;
+  width: min(300px, calc(100vw - 28px));
+  padding: 12px;
+}
+
+.recorder__card img,
+.recorder__card video {
+  display: block;
+  width: 100%;
+  max-height: 210px;
+  border-radius: 8px;
+  background: #000;
+  object-fit: contain;
+}
+
+.recorder__card small {
+  overflow-wrap: anywhere;
+  color: #9fb3bf;
+}
+
+.recorder__card > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.recorder__card .icon-btn {
+  margin-left: auto;
+}
+
+@media (max-width: 1000px) {
+  .recorder,
+  .stage:has(.right-rail) .recorder {
+    top: 12px;
+    right: 14px;
+  }
+
+  .stage--play .recorder {
+    top: calc(46dvh + 26px);
+  }
+
+  .stage:has(.focus-bar) .recorder {
+    top: 92px;
+  }
+}
+
+@media (max-width: 1350px) {
+  .stage:has(.focus-bar) .recorder {
+    top: 92px;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell:not(.app-shell--pure) .stage:not(.stage--play) .recorder {
+    top: auto;
+    bottom: 56px;
+    display: flex;
+    flex-direction: column-reverse;
+    align-items: flex-end;
+  }
+
+  .recorder__card img,
+  .recorder__card video {
+    max-height: 110px;
+  }
+}

@@ -20,7 +20,7 @@ import {
   type Rect,
 } from './towerLayout'
 import { useSettings } from './settings'
-import { crowd } from './crowd'
+import { crowd, type RoutePoint } from './crowd'
 import { heli } from './heli'
 import { announceCall } from './voice'
 import { LANES } from './street'
@@ -100,6 +100,8 @@ export class PlaySim {
   car: CarState = { ...CAR_START, y: 0, speed: 0, steer: 0, pitch: 0 }
   person: PersonState = { x: 0, y: 0, z: 22.6, yaw: Math.PI, look: 0, moving: 0 }
   auto: Autopilot | null = null
+  /** Which way the driver is asking to go: 1, -1, or 0 when only rolling. */
+  private wants = 0
   /** A short-lived line for the HUD. */
   notice = ''
   private noticeLeft = 0
@@ -576,6 +578,7 @@ export class PlaySim {
 
   private stepCar(dt: number, input: PlayInput): void {
     const car = this.car
+    this.wants = input.brake ? 0 : input.forward ? 1 : input.back ? -1 : 0
     if (this.auto) {
       if (input.forward || input.back || input.left || input.right || input.brake) {
         this.auto = null
@@ -760,8 +763,47 @@ export class PlaySim {
   private giveWay(): void {
     if (!useSettings.getState().people) return
     const { car } = this
-    const most = Math.max(0, (crowd.room({ ...car, car: true }) - 0.9) * 1.5)
+    const most = crowd.limit({ ...car, car: true })
     if (Math.abs(car.speed) > most) car.speed = Math.sign(car.speed) * most
+  }
+
+  /**
+   * The strip of ground the car is about to take, for people to clear: the way
+   * ahead when it drives itself, or the curve the wheels are set to. Undefined
+   * when nobody is asking it to move, so people may pass a waiting car.
+   */
+  route(): RoutePoint[] | undefined {
+    if (this.mode !== 'drive') return undefined
+    const { car, auto } = this
+    const out: RoutePoint[] = [{ x: car.x, y: car.y, z: car.z, d: 0 }]
+    const reach = Math.min(26, Math.max(13, 5 + Math.abs(car.speed) * 3))
+    if (auto) {
+      let d = 0
+      let last = out[0]
+      for (let i = auto.i; i < auto.path.length && d < reach; i += 1) {
+        const next = auto.path[i]
+        const leg = Math.hypot(next.x - last.x, next.z - last.z)
+        const from = last
+        for (let u = 0.6; u < leg; u += 0.6) out.push({ x: from.x + ((next.x - from.x) * u) / leg, y: from.y + ((next.y - from.y) * u) / leg, z: from.z + ((next.z - from.z) * u) / leg, d: d + u })
+        d += leg
+        last = { ...next, d }
+        out.push(last)
+      }
+      return out
+    }
+    const dir = this.wants || (Math.abs(car.speed) > 0.3 ? Math.sign(car.speed) : 0)
+    if (dir === 0 || (this.wants === 0 && Math.abs(car.speed) < 1)) return undefined
+    let { x, z, heading } = car
+    let turned = 0
+    for (let d = 0.6; d <= (dir > 0 ? reach : 7) && Math.abs(turned) < 1.7; d += 0.6) {
+      const bend = ((0.6 * dir) / WHEELBASE) * Math.tan(car.steer)
+      heading += bend
+      turned += bend
+      x += Math.sin(heading) * 0.6 * dir
+      z += Math.cos(heading) * 0.6 * dir
+      out.push({ x, y: car.y, z, d })
+    }
+    return out
   }
 
   private stepWalk(dt: number, input: PlayInput): void {

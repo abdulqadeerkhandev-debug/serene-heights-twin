@@ -18,6 +18,8 @@ export function Showcase() {
     let went = 0
     let armed = false
     const press = (event: Event) => {
+      // Taking a photo or a video of it is not taking over.
+      if (event.target instanceof Element && event.target.closest('.recorder')) return
       stopShow()
       // The touch that stops it does nothing else to the building.
       if (!(event.target instanceof HTMLCanvasElement)) return
@@ -28,7 +30,7 @@ export function Showcase() {
       window.setTimeout(() => window.removeEventListener('click', swallow, true), 1500)
     }
     const key = (event: KeyboardEvent) => {
-      if (!event.repeat) stopShow()
+      if (!event.repeat && event.code !== 'KeyP' && event.code !== 'KeyO') stopShow()
     }
     const move = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse') return

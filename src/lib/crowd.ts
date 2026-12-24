@@ -50,6 +50,8 @@ export interface Walker {
   talk: number
   /** Standing by the lift doors, waiting. */
   waiting: boolean
+  /** Where they are hurrying to, out of the way of a car. */
+  flee: { x: number; z: number } | null
 }
 
 /** Somebody or something people give way to. */
@@ -61,6 +63,28 @@ export interface Body {
   car: boolean
   /** m/s, negative in reverse. */
   speed?: number
+  /** The ground a driven car is about to take, even while it is held up; `d` is metres from its middle. */
+  route?: RoutePoint[]
+}
+
+export interface RoutePoint {
+  x: number
+  y: number
+  z: number
+  d: number
+}
+
+/** How fast people hurry out of a car's way, m/s. */
+const HURRY = 2.9
+
+/** Sideways metres from the strip the car is about to take, within `reach` metres of its middle. */
+export function routeGap(car: Body, x: number, y: number, z: number, reach = Infinity): number {
+  let best = Infinity
+  for (const p of car.route ?? []) {
+    if (p.d > reach) break
+    if (Math.abs(p.y - y) < 1.8) best = Math.min(best, Math.hypot(p.x - x, p.z - z) - CAR_BOX.across)
+  }
+  return best
 }
 
 /** Half the length and width of the visitor's car, mirrors included. */
@@ -161,7 +185,7 @@ export class Crowd {
   walkers: Walker[] = PEOPLE.map((name, i) => ({
     name, show: false, x: 0, y: 0, z: 0, yaw: 0, walking: false,
     pace: (WOMEN.includes(name) ? 1.18 : 1.3) + (i % 3) * 0.07,
-    lane: null, dir: i % 2 ? 1 : -1, rest: 0, next: 6 + i * 2.3, lat: 0, aside: 0, held: 0, boxed: 0, talk: 0, waiting: false,
+    lane: null, dir: i % 2 ? 1 : -1, rest: 0, next: 6 + i * 2.3, lat: 0, aside: 0, held: 0, boxed: 0, talk: 0, waiting: false, flee: null,
   }))
   private index: number | null | undefined = undefined
   private rand: () => number
@@ -178,7 +202,7 @@ export class Crowd {
       const n = headcount(index)
       this.walkers.forEach((w, i) => {
         w.lane = i < n && lanes.length > 0 ? lanes[i % lanes.length] : null
-        Object.assign(w, { show: false, rest: 0, talk: 0, aside: 0, held: 0, boxed: 0, waiting: false })
+        Object.assign(w, { show: false, rest: 0, talk: 0, aside: 0, held: 0, boxed: 0, waiting: false, flee: null })
         if (i === 1 && index !== null && this.queue(w, index, you)) return
         if (w.lane) this.place(w, you, true)
       })
@@ -236,7 +260,7 @@ export class Crowd {
       const y = surfaceAt(p.x, p.z, lane.y)
       if (y === null || overlapAt(p.x, y, p.z, 0, WALK_PROBES) > 0.01) continue
       if (Math.hypot(p.x - you.x, p.z - you.z) < (first ? (you.car ? 9 : 4) : 14)) continue
-      if (you.car && carGap(you, p.x, p.z, sweepOf(you)) < 1) continue
+      if (you.car && (carGap(you, p.x, p.z, sweepOf(you)) < 1 || routeGap(you, p.x, y, p.z) < 0.8)) continue
       Object.assign(w, { x: p.x, y, z: p.z, show: true, walking: true, held: 0, lat, aside: 0 })
       w.yaw = this.course(w)
       return
@@ -256,7 +280,10 @@ export class Crowd {
   private open(w: Walker, x: number, z: number, you: Body, cars: Body[], margin: number): boolean {
     const y = surfaceAt(x, z, w.y)
     if (y === null || Math.abs(y - w.y) > 0.9 || overlapAt(x, y, z, 0, WALK_PROBES) > 0.02) return false
-    for (const car of cars) if (Math.abs(car.y - w.y) < 1.8 && carGap(car, x, z, sweepOf(car)) < margin) return false
+    for (const car of cars) {
+      if (Math.abs(car.y - w.y) < 1.8 && carGap(car, x, z, car.route ? 0 : sweepOf(car)) < margin) return false
+      if (routeGap(car, x, y, z) < margin) return false
+    }
     return you.car || Math.abs(you.y - w.y) > 1.6 || Math.hypot(you.x - x, you.z - z) > 0.85
   }
 
@@ -273,9 +300,82 @@ export class Crowd {
     return true
   }
 
+  /** Is this car coming their way? A driven car has right of way, even one that is crawling. */
+  private inWay(w: Walker, car: Body): boolean {
+    if (car.route) return routeGap(car, w.x, w.y, w.z, Math.max(11, 4 + Math.abs(car.speed ?? 0) * 2.6)) < 0.4
+    return Math.abs(car.y - w.y) < 1.8 && Math.abs(car.speed ?? 0) > 0.3 && carGap(car, w.x, w.z, sweepOf(car)) < 0.45
+  }
+
+  /** The nearest place off the car's strip that they can walk straight to. */
+  private refuge(w: Walker, you: Body, cars: Body[]): { x: number; z: number } | null {
+    for (let far = 0.5; far < 6; far += 0.5) {
+      let best: { x: number; z: number } | null = null
+      let room = -1
+      for (let k = 0; k < 16; k += 1) {
+        const sin = Math.sin((k * Math.PI) / 8)
+        const cos = Math.cos((k * Math.PI) / 8)
+        const x = w.x + sin * far
+        const z = w.z + cos * far
+        if (!this.open(w, x, z, you, cars, 0.5)) continue
+        let free = true
+        for (let d = 0.25; free && d < far; d += 0.25) {
+          const y = surfaceAt(w.x + sin * d, w.z + cos * d, w.y)
+          free = y !== null && Math.abs(y - w.y) < 0.4 && overlapAt(w.x + sin * d, y, w.z + cos * d, 0, WALK_PROBES) < 0.02
+            && cars.every((c) => Math.abs(c.y - w.y) > 1.8 || carGap(c, w.x + sin * d, w.z + cos * d) > 0.3)
+        }
+        if (!free) continue
+        const gap = Math.min(...cars.map((c) => routeGap(c, x, w.y, z)))
+        if (gap > room) {
+          room = gap
+          best = { x, z }
+        }
+      }
+      if (best) return best
+    }
+    return null
+  }
+
+  /** Hurry to the refuge. False when there is a wall in the way after all. */
+  private hurry(w: Walker, dt: number): boolean {
+    const to = w.flee!
+    const dx = to.x - w.x
+    const dz = to.z - w.z
+    const d = Math.hypot(dx, dz)
+    if (d < 0.05) return true
+    const go = Math.min(d, HURRY * dt)
+    const x = w.x + (dx / d) * go
+    const z = w.z + (dz / d) * go
+    const y = surfaceAt(x, z, w.y)
+    if (y === null || Math.abs(y - w.y) > 0.4 || overlapAt(x, y, z, 0, WALK_PROBES) > 0.04) return false
+    this.face(w, Math.atan2(dx, dz), 9 * dt)
+    Object.assign(w, { x, y, z, walking: true })
+    if (w.lane) w.lat = (w.lane.axis === 'x' ? z : x) - w.lane.at
+    return true
+  }
+
   private move(w: Walker, dt: number, you: Body, cars: Body[]): void {
     const chat = w.talk > 0
     if (chat) w.talk -= dt
+    // The car has right of way: out of it first, everything else after.
+    if (w.show && cars.some((car) => this.inWay(w, car))) {
+      if (!w.flee || !this.open(w, w.flee.x, w.flee.z, you, cars, 0.42)) w.flee = this.refuge(w, you, cars)
+      if (w.flee) {
+        w.talk = 0
+        w.rest = 0
+        w.walking = false
+        if (this.hurry(w, dt)) return
+      }
+    } else if (w.flee) {
+      // Clear of it: finish the step, then let the car by before going on.
+      const near = cars.some((car) => routeGap(car, w.x, w.y, w.z, 9) < 1.6)
+      w.walking = false
+      if (Math.hypot(w.flee.x - w.x, w.flee.z - w.z) > 0.05 && this.hurry(w, dt)) return
+      if (near) {
+        this.face(w, Math.atan2(you.x - w.x, you.z - w.z), 3 * dt)
+        return
+      }
+      w.flee = null
+    }
     if (w.waiting) {
       w.walking = false
       if (chat) this.face(w, Math.atan2(you.x - w.x, you.z - w.z), 3 * dt)
@@ -293,13 +393,13 @@ export class Crowd {
       return
     }
     w.walking = false
-    const danger = cars.some((car) => Math.abs(car.y - w.y) < 1.8 && Math.abs(car.speed ?? 0) > 0.3 && carGap(car, w.x, w.z, sweepOf(car)) < 0.45)
+    const danger = cars.some((car) => this.inWay(w, car))
     if (chat && !danger) {
       this.face(w, Math.atan2(you.x - w.x, you.z - w.z), 4 * dt)
       return
     }
     const home = this.side(w)
-    const busy = danger || cars.some((c) => Math.abs(c.y - w.y) < 1.8 && carGap(c, w.x, w.z, sweepOf(c)) < 5.5) || (!you.car && Math.abs(you.y - w.y) < 1.6 && Math.hypot(you.x - w.x, you.z - w.z) < 5)
+    const busy = danger || cars.some((c) => Math.abs(c.y - w.y) < 1.8 && (carGap(c, w.x, w.z, sweepOf(c)) < 5.5 || routeGap(c, w.x, w.y, w.z) < 3)) || (!you.car && Math.abs(you.y - w.y) < 1.6 && Math.hypot(you.x - w.x, you.z - w.z) < 5)
     let along = 1
     if (danger) {
       // In the way of a moving car: straight to the nearest side that is free.
@@ -448,19 +548,25 @@ export class Crowd {
     w.held = 0
   }
 
-  /** Clear metres in front of the bumper, or behind when reversing, before somebody is reached. */
-  room(car: Body): number {
+  /**
+   * How fast a car may go without reaching anybody. Somebody already hurrying
+   * aside needs only the moment that takes; anyone else is stopped short of.
+   */
+  limit(car: Body): number {
     const dir = (car.speed ?? 0) < 0 ? -1 : 1
     const sin = Math.sin(car.heading) * dir
     const cos = Math.cos(car.heading) * dir
-    let best = Infinity
+    let most = Infinity
     for (const w of this.walkers) {
       if (!w.show || Math.abs(w.y - car.y) > 1.8) continue
       const along = (w.x - car.x) * sin + (w.z - car.z) * cos
       const across = Math.abs((w.x - car.x) * cos - (w.z - car.z) * sin)
-      if (along > 0 && across < CAR_BOX.across + 0.4) best = Math.min(best, along - CAR_BOX.along)
+      const over = CAR_BOX.across + 0.4 - across
+      if (along <= 0 || over <= 0) continue
+      const gap = Math.max(0, along - CAR_BOX.along - 0.6)
+      most = Math.min(most, gap / (w.flee ? Math.max(0.3, over / HURRY + 0.1) : 0.67))
     }
-    return best
+    return most
   }
 
   /** Where people are, for keeping the visitor from walking through them. */

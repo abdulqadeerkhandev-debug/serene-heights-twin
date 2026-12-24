@@ -237,7 +237,7 @@ export function People() {
     const { index, x, y, z } = play.place()
     const walk = play.mode !== 'drive'
     const c = play.car
-    const car = { x: c.x, y: c.y, z: c.z, heading: c.heading, car: true, speed: walk ? 0 : c.speed }
+    const car = { x: c.x, y: c.y, z: c.z, heading: c.heading, car: true, speed: walk ? 0 : c.speed, route: play.route() }
     crowd.step(Math.min(delta, 0.05), index, walk ? { x, y, z, heading: play.mode === 'fly' ? heli.heading : play.person.yaw, car: false } : car, walk ? car : null)
   }, -1)
   if (!active) return null
