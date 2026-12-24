@@ -1,4 +1,10 @@
-import { Suspense, lazy, useEffect, useState } from 'react'
+import { useEffect } from 'react'
+import { GuidedTour } from './components/GuidedTour'
+import { TvFull } from './components/TvFull'
+import { useTour } from './lib/tour'
+import { armSound } from './lib/sound'
+import { asset } from './lib/assets'
+import { Suspense, lazy, useState } from 'react'
 import './App.css'
 import { Header, type AppTab } from './components/Header'
 import { ContentPage } from './components/ContentPages'
@@ -20,6 +26,7 @@ import { MassingIllustration } from './components/MassingIllustration'
 import { TvcTour } from './components/TvcTour'
 import { AvailabilityBoard, StockChip } from './components/AvailabilityBoard'
 import { DriveHud } from './components/DriveHud'
+import { CctvPanel, FloorFocusBar, PureBar, useCleanViewKey } from './components/ViewControls'
 import { useTenant } from './lib/tenant'
 import { GpuFallback, SceneErrorBoundary, supportsWebGL } from './three/GpuFallback'
 import { useProjectStore } from './store/useProjectStore'
@@ -41,37 +48,33 @@ export default function App() {
   const adminOpen = useProjectStore((state) => state.adminOpen)
   const setStageView = useProjectStore((state) => state.setStageView)
   const driveMode = useProjectStore((state) => state.driveMode)
-  const stopDrive = useProjectStore((state) => state.stopDrive)
-  const setXray = useProjectStore((state) => state.setXray)
+  const driveLevelId = useProjectStore((state) => state.driveLevelId)
+  const pureOn = useProjectStore((state) => state.pureView)
+  const panelsOpen = useProjectStore((state) => state.panelsOpen)
+  const touring = useTour((state) => state.step !== null)
   const tour3d = useProjectStore((state) => state.tour3d)
   // On the tour stage the 3D canvas is normally parked; "3D behind" brings it
   // back as the plate turns translucent, so the real tower shows through.
   const sceneVisible = stageView === '3d' || (stageView === 'tour' && tour3d)
 
-  // Esc leaves drive mode; the vehicle HUD says so, so make it true.
-  useEffect(() => {
-    if (!driveMode) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        stopDrive()
-        setXray('off')
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [driveMode, stopDrive, setXray])
+  useCleanViewKey()
+  useEffect(armSound, [])
+  // Only the 3D stage has a clean view; every other page keeps its header.
+  const pure = pureOn && activeTab === 'explorer' && stageView === '3d'
+  // On the plan sheet the rails are the page, so a 3D click never hides them there.
+  const rails = panelsOpen || stageView !== '3d'
 
   const goExplore = () => setActiveTab('explorer')
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell${pure ? ' app-shell--pure' : ''}`}>
       <Header activeTab={activeTab} onTabChange={setActiveTab} onOpenNexora={() => setNexoraOpen(true)} />
 
       {activeTab === 'explorer' ? (
         <main
           className={`stage${stageView === '2d' ? ' stage--plan' : ''}${
             stageView === 'tour' ? ' stage--tour' : ''
-          }`}
+          }${stageView === '3d' && driveMode ? ` stage--play${driveLevelId ? ' stage--indoors' : ''}` : ''}`}
         >
           <div
             className={sceneVisible ? 'stage-view' : 'stage-view is-hidden'}
@@ -111,19 +114,31 @@ export default function App() {
               rails would sit on top of the film. */}
           {stageView !== 'tour' && (
             <>
-              <LeftPanel />
-              <RightRail />
-              <MobileLevelBar />
-              <StageToolbar />
+              {rails && !pure && <LeftPanel />}
+              {rails && <RightRail />}
+              {!pure && <MobileLevelBar />}
+              {!pure && <StageToolbar />}
             </>
           )}
-          {stageView === '3d' && !driveMode && <HoverCard />}
-          {stageView === '3d' && !driveMode && <AvailabilityBoard />}
-          {stageView === '3d' && !driveMode && <StockChip />}
+          {pure && !touring && <PureBar />}
+          {stageView === '3d' && <GuidedTour />}
+          {stageView === '3d' && driveMode && <TvFull />}
+          {stageView === '3d' && !driveMode && !panelsOpen && !touring && <FloorFocusBar />}
+          {stageView === '3d' && !driveMode && <CctvPanel />}
+          {stageView === '3d' && !driveMode && !pure && <HoverCard />}
+          {stageView === '3d' && !driveMode && !pure && <AvailabilityBoard />}
+          {stageView === '3d' && !driveMode && !pure && <StockChip />}
           {stageView === '3d' && driveMode && <DriveHud />}
           {stageView === '3d' && (
             <p className="map-credit">
-              Gulberg context © OpenStreetMap contributors · ODbL 1.0
+              Gulberg context © OpenStreetMap contributors · ODbL 1.0 ·{' '}
+              <a href={asset('/assets/cars/CREDITS.md')} target="_blank" rel="noreferrer">
+                Car models CC BY 4.0
+              </a>{' '}
+              ·{' '}
+              <a href={asset('/assets/people/CREDITS.md')} target="_blank" rel="noreferrer">
+                People MIT
+              </a>
             </p>
           )}
         </main>

@@ -50,3 +50,29 @@ The script fetches the bounding box `74.3120,31.4850,74.3740,31.5480`, projects 
 ## Why this matters to the pitch
 
 Buyers and investors orient themselves by landmarks: “next to Pace Mall”, “towards Liberty”, “opposite Hafeez Centre”. Showing the actual boulevard and its towers in the same view as the project makes distances and frontage intuitive, and the landmark labels turn the model into a conversation tool — no separate map needed.
+
+## From the plot to CBD Punjab
+
+`src/lib/landmarks.ts` holds what is built by hand between the plot and CBD, and `src/three/District.tsx` draws it.
+
+| Item | Position | Form and height |
+| --- | --- | --- |
+| Ali Zaib Road corner, Route 47, service roads | OpenStreetMap, simplified to straight kerbs | Estimated |
+| CBD underpass | OpenStreetMap slip road, simplified to straight, arc, straight | 5.5 m deep, estimated |
+| Centre Point Plaza | OpenStreetMap footprint area | Estimated from the developer's aerial |
+| Tower Mall (owner's name for it) | Owner's directions and the renders; not on OpenStreetMap | Estimated |
+| Red-brick offices | Developer's perspective render | Estimated |
+| CBD Punjab towers and gateway sign | Beside Route 47 | Illustrative massing, not planned buildings |
+
+The underpass is drivable both ways: `underpassAt` gives the road depth and `ground.ts` keeps bodies between its walls.
+
+## Day and night
+
+`src/lib/daylight.ts` works out the sun for 31.507 N, 74.338 E (PKT) and turns it by the map's rotation. The sky,
+shadows, reflections and lamps follow it. The moon, stars, clouds and haze are illustrative.
+
+## From Liberty Roundabout to the plot
+
+`src/lib/liberty.ts` draws the bend, the point where the service road leaves the boulevard, and two U-turns through the
+median: one for traffic from Liberty, one that brings Kalma Chowk traffic round to the plot. All are on OpenStreetMap;
+here they are smoothed to meet the hand-built section, within about 30 m of their mapped place.

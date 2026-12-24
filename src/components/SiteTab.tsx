@@ -561,7 +561,7 @@ export function PublicProgressTimeline() {
         </div>
         <p>
           Updates below are published by the site team from the 3D gallery. {progressCount} public update
-          {progressCount === 1 ? '' : 's'} · Level 01 is the only level confirmed complete; other percentages
+          {progressCount === 1 ? '' : 's'} · only Level 01 (LG) has its grey structure confirmed complete; other percentages
           are demo placeholders until live camera streams or site reports replace them.
         </p>
       </div>

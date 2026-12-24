@@ -46,7 +46,7 @@ With no Nexora URL set, `askNexora()` resolves a question in a fixed order so a 
 1. **LG / Lower Ground** — asked by name (`LG`, `lower ground`, `basement`, `B1`). Answered plainly: LG is not on the 24-sheet drawing set, it appears only in the June 2026 catalogue (21-storey programme), it is excluded from every count and board, and no LG floor plan has been issued. A commercial question such as *"how many shops on LG"* adds a notice and offers the **drawn** shop stock (L01–L07) instead — it never counts LG.
 2. **A level named by code or clear name** — `L12`, `level 24`, `floor 4`, `roof`, `ground floor`, or the parking decks as a group.
    - A shop level answers with its shop count, a residence level with its residence count; **team clearance** also shows reserved/sold.
-   - The roof (L24) and the parking decks (L08–L17) answer that they carry no saleable stock.
+   - The roof (L24) and the parking decks (L09–L13) answer that they carry no saleable stock. L08 and L14–L17 answer as open halls whose use is unconfirmed.
    - Asking the wrong zone for a level (*"how many shops on L20"*) says so and lists the levels that do hold that zone — it does not return another zone's totals.
    - A level code outside L01–L24 answers that it is not in the sanctioned set.
    - A stock question about a real level carries a **Show me on the tower** scene action for that level only (`floorIds`).

@@ -1,3 +1,4 @@
+import { SoundButton } from './PlayPads'
 import { useEffect, useRef } from 'react'
 import {
   ArrowUpRight,
@@ -7,6 +8,7 @@ import {
   Car,
   Check,
   Clapperboard,
+  Footprints,
   ChevronRight,
   Eye,
   EyeOff,
@@ -22,7 +24,7 @@ import {
   ScanEye,
   TreePine,
   Store,
-  X,
+  X, Play,
 } from 'lucide-react'
 import {
   FLOORS,
@@ -40,6 +42,10 @@ import {
   formatPkr,
   useProjectStore,
 } from '../store/useProjectStore'
+import { TourButton } from './GuidedTour'
+import { TimeOfDay } from './TimeOfDay'
+import { CamerasButton, CleanViewButton } from './ViewControls'
+import { useDriveHud } from '../lib/drive'
 import { roleCan } from '../data/roles'
 import { useTenant } from '../lib/tenant'
 import { supportsWebGL } from '../three/GpuFallback'
@@ -47,8 +53,9 @@ import { floorUnitSummary, summarizeFloor } from '../lib/units'
 import { floorAvailability } from '../lib/availability'
 import { PlanViewer } from './PlanViewer'
 import { MassingIllustration } from './MassingIllustration'
+import { pairForUnit } from '../lib/towerLayout'
 
-const ZONE_ORDER: ZoneId[] = ['roof', 'residence', 'parking', 'shop']
+const ZONE_ORDER: ZoneId[] = ['roof', 'residence', 'hall', 'parking', 'shop']
 
 function ZoneIcon({ zone, size = 15 }: { zone: ZoneId; size?: number }) {
   if (zone === 'shop') return <Store size={size} />
@@ -151,7 +158,7 @@ export function LeftPanel() {
         <Info size={13} />
         <p>
           Unit inventory, areas and the 24-level stack come from the supplied sanctioned drawings.
-          <strong> Level 01</strong> is the only level handed over; availability and prices stay demo data.
+          <strong> Level 01</strong> (LG) grey structure is complete and the ground-floor slab is next; availability and prices stay demo data. Shop names come from the developer’s renders and are not confirmed tenants.
         </p>
       </div>
     </aside>
@@ -254,6 +261,11 @@ export function ViewSwitch({ compact = false }: { compact?: boolean }) {
   )
 }
 
+const carPlace = (at: string | null): string => {
+  const floor = FLOORS.find((entry) => entry.id === at)
+  return floor ? ` · ${floor.code}` : ''
+}
+
 export function StageToolbar() {
   const focusFront = useProjectStore((state) => state.focusFront)
   const resetView = useProjectStore((state) => state.resetView)
@@ -262,7 +274,13 @@ export function StageToolbar() {
   const cycleXray = useProjectStore((state) => state.cycleXray)
   const driveMode = useProjectStore((state) => state.driveMode)
   const startDrive = useProjectStore((state) => state.startDrive)
-  const stopDrive = useProjectStore((state) => state.stopDrive)
+  const startWalk = useProjectStore((state) => state.startWalk)
+  const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
+  const selectedFloor = FLOORS.find((floor) => floor.id === selectedFloorId)
+  const leaveDrive = useProjectStore((state) => state.leaveDrive)
+  const continueDrive = useProjectStore((state) => state.continueDrive)
+  const pausedDrive = useProjectStore((state) => state.pausedDrive)
+  const hud = useDriveHud()
   const availabilityOpen = useProjectStore((state) => state.availabilityOpen)
   const reveal = useProjectStore((state) => state.reveal)
   const clearReveal = useProjectStore((state) => state.clearReveal)
@@ -299,7 +317,7 @@ export function StageToolbar() {
               useProjectStore.setState({ reveal: null, availabilityOpen: false, revealOpen: false })
             }}
             aria-pressed={xray !== 'off'}
-            title="3D X-ray: black-and-white line layout of every floor, with available units lit in gold. Orbit from any side and tap a unit to zoom in there."
+            title="Opens one floor at a time and shows which units on it are available. Click another floor to open that one instead."
           >
             <ScanEye size={14} />
             X-ray {xray === 'off' ? 'off' : 'on'}
@@ -321,14 +339,36 @@ export function StageToolbar() {
           <button
             type="button"
             className={`tool-btn tool-btn--drive${driveMode ? ' is-active' : ''}`}
-            onClick={() => (driveMode ? stopDrive() : startDrive())}
+            onClick={() => (driveMode ? leaveDrive() : startDrive())}
             aria-pressed={driveMode}
-            title="Drive a car along Main Boulevard and up into the parking decks"
+            title="Drive from Main Boulevard into the building and up the ramp to the parking decks"
           >
             <Car size={14} />
-            {driveMode ? 'Exit drive' : 'Drive the tower'}
+            {!driveMode ? 'Drive the tower' : hud.mode === 'walk' ? 'Exit walk' : hud.levelId ? 'Exit car here' : 'Exit drive'}
           </button>
           )}
+          {features.drive && canRender3d && (driveMode ? hud.mode === 'walk' && hud.carAt : pausedDrive) && (
+          <button type="button" className="tool-btn tool-btn--resume" onClick={continueDrive} title="Get back into your car where you left it">
+            <Play size={14} />
+            Continue drive{carPlace(driveMode ? hud.carAt : pausedDrive)}
+          </button>
+          )}
+          {features.drive && canRender3d && !driveMode && (
+          <button
+            type="button"
+            className="tool-btn tool-btn--walk"
+            onClick={() => startWalk(selectedFloorId)}
+            title="Walk round the building yourself. Starts on the floor you have selected, or outside the entrance."
+          >
+            <Footprints size={14} />
+            {selectedFloor ? `Walk ${selectedFloor.code}` : 'Walk'}
+          </button>
+          )}
+          {features.drive && canRender3d && !driveMode && <TourButton />}
+          {canRender3d && <TimeOfDay />}
+          {canRender3d && !driveMode && <SoundButton />}
+          {canRender3d && <CleanViewButton />}
+          {features.cameras && canRender3d && !driveMode && <CamerasButton />}
           {!driveMode && (
             <>
               <button type="button" className="tool-btn" onClick={focusFront}>
@@ -343,10 +383,10 @@ export function StageToolbar() {
           )}
           <span className="orbit-hint">
             {driveMode
-              ? 'W A S D / arrows to drive · E ramp up · Q ramp down · C camera · click the tower or a shop floor to inspect · Esc exits'
+              ? 'W A S D to move · E drives you up a deck, or calls the lift on foot · F gets in and out of the car · Esc exits'
               : xray !== 'off'
-                ? 'X-ray line view · gold = available · drag to orbit from any side · click a unit to zoom in where you tap'
-                : 'Drag to orbit · scroll to zoom · hover to identify a floor · click to open'}
+                ? 'One floor is open · gold = available · click a unit for its details, or another floor to open that one'
+                : 'Drag to orbit · scroll to zoom · click a floor to open it · click it again for its details · H for a clean view'}
           </span>
         </>
       ) : (
@@ -416,9 +456,10 @@ function EmptyRightPanel() {
         <p className="eyebrow eyebrow--gold">Drive mode · inspect from the car</p>
         <h2>Pick a floor to see its shops</h2>
         <p className="detail-lead">
-          The ramp opens onto the parking decks (L08–L17). Shops and showrooms sit on L01–L07 below: choose a
-          floor here — or click any floor on the tower in 3D — to open its plan, shops, availability and prices.
-          The car stays exactly where it is; exit drive mode and the camera flies to what you were reading.
+          Drive in up the right-hand ramp to the ground floor, and out by the left-hand ramp from the lower ground.
+          The inner ramp at the rear climbs to the parking decks on L09–L13. Choose a
+          floor here to read its shops, availability and prices while the car stays where it is. Park, press F and
+          take a lift to see the floors on foot.
         </p>
         <div className="floor-picker-group">
           <p className="eyebrow eyebrow--gold">
@@ -443,7 +484,7 @@ function EmptyRightPanel() {
       <p className="eyebrow eyebrow--gold">Start exploring</p>
       <h2>Hover to identify. Click to inspect.</h2>
       <p className="detail-lead">
-        The building is modelled as an interactive stack. Hover any level to see its shops, parking decks or
+        The building is modelled as an interactive stack. Hover any level to see its shops, parking decks, open halls or
         residences, then click to zoom in, isolate it and check availability.
       </p>
       <MassingIllustration compact interactive={false} />
@@ -505,6 +546,8 @@ function UnitDetail({ floor, unit }: { floor: Floor; unit: Unit }) {
   const setBuyer = useProjectStore((state) => state.setBuyer)
   const setNote = useProjectStore((state) => state.setNote)
   const openLead = useProjectStore((state) => state.openLead)
+  const startWalk = useProjectStore((state) => state.startWalk)
+  const pair = pairForUnit(unit.id)
 
   const hidden = !teamMode && !unit.publicVisible
   const canApprove = roleCan(role, 'publish.approve')
@@ -547,6 +590,27 @@ function UnitDetail({ floor, unit }: { floor: Floor; unit: Unit }) {
           <strong>{floor.code} · {ZONES[floor.zone].label}</strong>
         </div>
       </div>
+
+      <div className="unit-dims">
+        <span>
+          <Footprints size={12} /> See it from inside
+        </span>
+        <button type="button" className="btn btn--gold btn--small" onClick={() => startWalk(floor.id, unit.id)}>
+          Walk into {unit.code}
+        </button>
+      </div>
+
+      {pair && (
+        <div className="unit-dims">
+          <span>
+            <Store size={12} /> Two-storey shop (sample)
+          </span>
+          <strong>
+            {pair.lowerCode} on L02 + {pair.upperCode} on L03, with its own stairs and lift. Which shops are sold as pairs is to be
+            confirmed.
+          </strong>
+        </div>
+      )}
 
       {unit.dim && (
         <div className="unit-dims">
@@ -700,6 +764,7 @@ function RightPanel() {
   const units = useProjectStore((state) => state.units)
   const teamMode = useProjectStore((state) => state.teamMode)
   const zoomToUnit = useProjectStore((state) => state.zoomToUnit)
+  const setPanelsOpen = useProjectStore((state) => state.setPanelsOpen)
   const clearFloor = useProjectStore((state) => state.clearFloor)
   const openLead = useProjectStore((state) => state.openLead)
   const stageView = useProjectStore((state) => state.stageView)
@@ -730,7 +795,7 @@ function RightPanel() {
   const availableCount = summary.available
   const zone = ZONES[floor.zone]
   const statusLabel =
-    floor.status === 'completed' ? 'Completed' : floor.status === 'construction' ? 'Under construction' : 'Planned'
+    floor.status === 'completed' ? 'Grey structure complete' : floor.status === 'construction' ? 'Under construction' : 'Planned'
 
   return (
     <aside className="right-rail glass-panel" aria-label="Floor and unit details">
@@ -741,6 +806,11 @@ function RightPanel() {
               <ZoneIcon zone={floor.zone} size={13} />
               {zone.label}
             </span>
+            {stageView === '3d' && (
+              <button type="button" className="detail-hide" onClick={() => setPanelsOpen(false)}>
+                Hide info
+              </button>
+            )}
             <button type="button" className="icon-btn" onClick={clearFloor} aria-label="Close floor details">
               <X size={17} />
             </button>
@@ -780,9 +850,9 @@ function RightPanel() {
               <Check size={16} />
             </span>
             <div>
-              <strong>Level 01 is handed over</strong>
+              <strong>Grey structure complete</strong>
               <p>
-                The only level confirmed complete. Shop fit-out and the final handover document are still awaited
+                The lower ground’s concrete structure is finished and the ground-floor slab is next. Finishes, shop fit-out and handover are still to come
                 from the developer.
               </p>
             </div>
@@ -868,7 +938,9 @@ function RightPanel() {
               <p>
                 {floor.zone === 'roof'
                   ? 'Helipad, four generators (3,500 kW), two 15,000-gallon tanks and roof plant. No saleable inventory is assigned to this level.'
-                  : 'Parking is operated as a shared building facility with a ramp loop and three lifts. Bays are allocated on request rather than sold as units.'}
+                  : floor.zone === 'hall'
+                    ? 'The drawings show this level as one open hall with no units on it. Its use has not been confirmed by the developer.'
+                    : 'Parking is operated as a shared building facility with a ramp loop and three lifts. Bays are allocated on request rather than sold as units.'}
               </p>
             </div>
             <div className="unit-cta-row">
@@ -891,7 +963,7 @@ function RightPanel() {
                   <Store size={12} /> Shops inside the building · L01–L07
                 </p>
                 <p className="shop-jump__lead">
-                  This level is parking only. The shops and showrooms are on the seven floors below — open one
+                  This level is parking only. The shops and showrooms are on Levels 01–07 — open one
                   to see its shops, availability and prices, and tap a bay in the 3D view to zoom into it.
                 </p>
                 <FloorPicker zone="shop" />

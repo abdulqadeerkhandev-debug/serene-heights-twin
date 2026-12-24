@@ -1,1261 +1,528 @@
-import { createContext, useContext, useEffect, useMemo } from 'react'
-import type { ThreeElements } from '@react-three/fiber'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
 import { Edges, Html } from '@react-three/drei'
 import * as THREE from 'three'
-import { STATUS_META, ZONES, type FloorStatus, type ZoneId } from '../data/project'
-import { useProjectStore } from '../store/useProjectStore'
+import { ZONES, type FloorStatus } from '../data/project'
+import { ENTRY_FLOW, ENTRY_GUARDS, ENTRY_RAMPS, ENTRY_STEPS, entryRampY, entryRun } from '../lib/entrance'
+import { levelParts, type Part } from '../lib/levelParts'
+import { liftStates } from '../lib/lifts'
 import {
-  FT,
   FRONT_FACE,
-  HALF_D,
+  FT,
   HALF_W,
-  PASSAGE_W,
+  LIFTS,
+  PLATE_D,
+  PLATE_W,
+  RAMP,
+  ROOF_INDEX,
   STACK,
+  STREET_FLOOR_Y,
+  STREET_INDEX,
   TOWER_DEPTH,
   TOWER_WIDTH,
-  layoutBays,
+  TOWER_Z,
+  rampPoint,
+  wx,
+  wz,
   type StackItem,
-  type UnitBay,
 } from '../lib/towerLayout'
-import { XrayGhost, XrayLevel } from './Xray'
-
-export {
-  BUILDING_HEIGHT,
-  STACK,
-  TOWER_DEPTH,
-  TOWER_WIDTH,
-  layoutBays,
-  levelCenterY,
-  stackItemFor,
-  type StackItem,
-  type UnitBay,
-} from '../lib/towerLayout'
-import {
-  bronzeFinish,
-  louvreScreen,
-  retailGlazing,
-  signageBand,
-  slotBayTiled,
-  stoneCladding,
-} from './facade'
+import { useProjectStore } from '../store/useProjectStore'
+import { useDriveHud } from '../lib/drive'
+import { Builder, materials } from './kit'
+import { Ghost, Merged, type GhostLook, type MergedGeometry } from './Merged'
+import { Network } from './Network'
+import { STEPS } from '../lib/network'
+import { focusNetworkFloor } from '../components/ViewControls'
+import { FacadeLogo, ShopSigns } from './Signs'
+import { DoorPlates, Wayfinding } from './Wayfinding'
+import { carFor, type CarName } from '../lib/carModels'
+import { ParkedCars, type ParkedCar } from './cars'
+import { OpenFloor } from './Xray'
+import { Cctv } from './Cctv'
+import { Furniture } from './Furniture'
+import { useSettings } from '../lib/settings'
+import { cameraById, useCctv } from '../lib/cctv'
 
 /**
- * Tower geometry.
+ * Serene Heights in 3D: 24 levels built from `levelParts`, the ramp, the lift
+ * cars, and the picking that turns a click on any part of the building into
+ * that floor's or that unit's card.
  *
- * The structural hall on every supplied drawing is 94′ × 256′, and each
- * residence module is 43′ wide with an 8′ passage down the middle
- * (43 + 8 + 43 = 94). The model therefore builds a 94′ × 256′ slab and lays the
- * transcribed unit bays onto it at true scale, rather than faking a generic box.
- *
- * The envelope follows the developer's launch film rather than a generic glass
- * box: a double-height bronze-framed retail base, pale limestone piers with
- * tall window slots above it, a planted sky-garden band where the retail stack
- * hands over to parking, bronze louvres screening the decks, and a deep
- * charcoal crown that oversails the roof.
- *
- * Two things keep the lit windows from breaking up when you zoom or orbit:
- * every glass plane sits a clear 40–60 mm proud of the wall behind it (never
- * coplanar, which is what produced the flickering "light bulb" patches), and
- * the glow comes from a low-intensity `emissiveMap` on a tall-slot texture
- * instead of bright emissive rectangles.
- *
- * Every level exposes an X-ray state: the envelope fades out and the unit
- * plates inside become the readable object, which is what "show me the shops
- * left on each floor" needs.
+ * Opening a floor (X-ray) takes the walls off that one floor and raises what
+ * stands above it, so the units can be read from above while the rest of the
+ * building stays solid.
  */
 
-/** The opening in the west wall at each parking deck, onto the ramp landing. */
-const RAMP_DOOR = { z0: 5.6, z1: 10.6 }
-export const ROOF_SLAB_EXTRA = 3.9
+export { BUILDING_HEIGHT, STACK, stackItemFor } from '../lib/towerLayout'
 
-/* ------------------------------------------------------------------ */
-/* Materials that respect the floor "ghost" and X-ray fade              */
-/* ------------------------------------------------------------------ */
+/** How far the levels above an opened floor are raised. */
+export const OPEN_GAP = 32
 
-interface FadeValue {
-  /** Multiplier applied to every material's opacity. */
-  fade: number
-  /** Envelope visibility: 1 = solid, 0 = fully x-rayed. */
-  shell: number
-}
+type Layered = { shell: MergedGeometry; core: MergedGeometry }
 
-const FadeContext = createContext<FadeValue>({ fade: 1, shell: 1 })
+const solidCache = new Map<number, Layered>()
+const insideCache = new Map<number, MergedGeometry>()
 
-function Std({
-  opacity = 1,
-  transparent,
-  depthWrite,
-  shell = false,
-  color,
-  emissiveIntensity,
-  ...props
-}: ThreeElements['meshStandardMaterial'] & { shell?: boolean }) {
-  const { fade, shell: shellFactor } = useContext(FadeContext)
-  const finalOpacity = opacity * fade * (shell ? shellFactor : 1)
-  // Ghosting a whole level by dropping alpha on every mesh stacks hundreds of
-  // translucent boxes on top of each other, which piles up into a milky grid of
-  // bright rectangles that crawls as the camera orbits. Tinting an opaque
-  // surface instead recedes the level without any transparency at all.
-  if (fade < 0.9) {
-    return (
-      <meshStandardMaterial
-        {...props}
-        color={ghostTint(color, fade)}
-        emissiveIntensity={0}
-        transparent={false}
-        opacity={1}
-        depthWrite
-      />
-    )
+function solidOf(index: number): Layered {
+  const hit = solidCache.get(index)
+  if (hit) return hit
+  const shell = new Builder(index)
+  const core = new Builder()
+  for (const part of levelParts(index).parts) {
+    if (part.layer === 'shell') {
+      // Marks on the ground that only the walk rules need
+      if (part.solid && part.y1 <= 0.03) continue
+      shell.part(part)
+    } else if (part.layer === 'core') core.part(part)
   }
-  return (
-    <meshStandardMaterial
-      {...props}
-      color={color}
-      emissiveIntensity={emissiveIntensity}
-      transparent={transparent || finalOpacity < 1}
-      opacity={finalOpacity}
-      depthWrite={depthWrite ?? finalOpacity > 0.9}
-    />
-  )
+  if (index < RAMP.topIndex) addRamp(core, index)
+  if (index <= STREET_INDEX) addEntrance(core, index)
+  const out = { shell: shell.build(), core: core.build() }
+  solidCache.set(index, out)
+  return out
 }
 
-function Basic({
-  opacity = 1,
-  transparent,
-  depthWrite,
-  shell = false,
-  color,
-  ...props
-}: ThreeElements['meshBasicMaterial'] & { shell?: boolean }) {
-  const { fade, shell: shellFactor } = useContext(FadeContext)
-  const finalOpacity = opacity * fade * (shell ? shellFactor : 1)
-  if (fade < 0.9) {
-    return (
-      <meshBasicMaterial
-        {...props}
-        color={ghostTint(color, fade)}
-        transparent={false}
-        opacity={1}
-        depthWrite
-      />
-    )
+function insideOf(index: number): MergedGeometry {
+  const hit = insideCache.get(index)
+  if (hit) return hit
+  const b = new Builder()
+  for (const part of levelParts(index).parts) if (part.layer === 'inside' && !part.hidden) b.part(part)
+  const out = b.build()
+  insideCache.set(index, out)
+  return out
+}
+
+/** Within the thickness of the outer walls. */
+const atEdge = (p: Part): boolean => p.y1 > 0.15 && (p.x1 <= 0.45 || p.x0 >= PLATE_W - 0.45 || p.z0 >= PLATE_D - 1.2 || (p.layer === 'shell' && p.z0 >= PLATE_D - 5.2 && p.mat !== 'slab' && p.mat !== 'plaster'))
+
+const viewCache = new Map<number, { shell: MergedGeometry; inside: MergedGeometry }>()
+/**
+ * The visitor's floor with the facade stone taken away and plain glass in its
+ * place. A way to see the view, not a design option.
+ */
+function openViewOf(index: number) {
+  const hit = viewCache.get(index)
+  if (hit) return hit
+  const shell = new Builder(index)
+  const inside = new Builder()
+  for (const part of levelParts(index).parts) {
+    if (part.hidden || (part.solid && part.y1 <= 0.03) || atEdge(part)) continue
+    if (part.layer === 'shell') shell.part(part)
+    else if (part.layer === 'inside') inside.part(part)
   }
-  return (
-    <meshBasicMaterial
-      {...props}
-      color={color}
-      transparent={transparent || finalOpacity < 1}
-      opacity={finalOpacity}
-      depthWrite={depthWrite ?? finalOpacity > 0.9}
-    />
-  )
+  const h = STACK[index].h - 0.26
+  const [x0, x1, z1] = [wx(0), wx(PLATE_W), wz(PLATE_D)]
+  const z0 = index <= RAMP.topIndex ? wz(RAMP.hole.z1) : wz(0)
+  shell.box(x0 - 0.02, x0, 0.02, h, z0, z1, 'glass').box(x1, x1 + 0.02, 0.02, h, wz(0), z1, 'glass').box(x0, x1, 0.02, h, z1, z1 + 0.02, 'glass')
+  for (let z = wz(0); z <= z1; z += 5) {
+    if (z >= z0) shell.box(x0 - 0.04, x0 + 0.02, 0, h, z - 0.03, z + 0.03, 'dark')
+    shell.box(x1 - 0.02, x1 + 0.04, 0, h, z - 0.03, z + 0.03, 'dark')
+  }
+  for (let x = x0; x <= x1; x += 4.77) shell.box(x - 0.03, x + 0.03, 0, h, z1 - 0.02, z1 + 0.04, 'dark')
+  const out = { shell: shell.build(), inside: inside.build() }
+  viewCache.set(index, out)
+  return out
 }
 
-/**
- * Blend a colour toward the stage's deep teal so a ghosted level reads as a
- * quiet silhouette. `fade` 1 = untouched, 0 = fully submerged in the backdrop.
- */
-function ghostTint(color: ThreeElements['meshStandardMaterial']['color'], fade: number): string {
-  const base = new THREE.Color('#0a1a23')
-  const source = color === undefined ? new THREE.Color('#ffffff') : new THREE.Color(color as string)
-  // Never fully vanish: a legible silhouette is more useful than a hole.
-  const mix = 0.35 + 0.65 * Math.max(0, Math.min(1, fade))
-  return source.lerp(base, 1 - mix).getStyle()
+/** One turn of the ramp, from this level's front mouth to the next one's rear. */
+function addRamp(b: Builder, index: number) {
+  const h = STACK[index].h
+  const n = 48
+  const at = (t: number, r: number, lift = 0): number[] => {
+    const p = rampPoint(t, r)
+    return [wx(p.fx), t * h + lift, wz(p.fz)]
+  }
+  for (let i = 0; i < n; i += 1) {
+    const t0 = i / n
+    const t1 = (i + 1) / n
+    const { inner, outer, mid } = RAMP
+    // Running surface, soffit, and the edges of the slab
+    b.quad(at(t0, outer), at(t0, inner), at(t1, inner), at(t1, outer), 'asphalt')
+    b.quad(at(t0, inner, -0.26), at(t0, outer, -0.26), at(t1, outer, -0.26), at(t1, inner, -0.26), 'concrete')
+    b.quad(at(t0, outer, -0.26), at(t0, outer), at(t1, outer), at(t1, outer, -0.26), 'concrete')
+    // Kerb and guard wall round the outside
+    b.quad(at(t0, outer - 0.5, 0.95), at(t1, outer - 0.5, 0.95), at(t1, outer - 0.5), at(t0, outer - 0.5), 'slab')
+    b.quad(at(t0, outer, 0.95), at(t0, outer - 0.5, 0.95), at(t1, outer - 0.5, 0.95), at(t1, outer, 0.95), 'slab')
+    b.quad(at(t0, outer, 0), at(t0, outer, 0.95), at(t1, outer, 0.95), at(t1, outer, 0), 'slab')
+    const stripe = i % 2 === 0 ? '#e3b93c' : '#1d1d1b'
+    b.quad(at(t0, outer - 0.55, 0.3), at(t1, outer - 0.55, 0.3), at(t1, outer - 0.55, 0.02), at(t0, outer - 0.55, 0.02), 'paint', stripe)
+    b.quad(at(t0, inner + 0.05, 0.02), at(t1, inner + 0.05, 0.02), at(t1, inner + 0.05, 0.26), at(t0, inner + 0.05, 0.26), 'paint', stripe)
+    // Dashed centre line
+    if (i % 4 < 2) b.quad(at(t0, mid + 0.22, 0.015), at(t0, mid - 0.22, 0.015), at(t1, mid - 0.22, 0.015), at(t1, mid + 0.22, 0.015), 'paint', '#f0ead8')
+    // Light line overhead
+    if (i % 6 < 3) b.quad(at(t0, mid - 0.5, h - 0.34), at(t0, mid + 0.5, h - 0.34), at(t1, mid + 0.5, h - 0.34), at(t1, mid - 0.5, h - 0.34), 'glow')
+  }
 }
 
-const PALETTE = {
-  glass: '#1d3d50',
-  glassBright: '#2f5c76',
-  glassDark: '#0d1d28',
-  stone: '#c2c1bb',
-  stoneLight: '#cfcdc6',
-  stoneDark: '#8d8a83',
-  slab: '#b9b7b0',
-  slabDark: '#39413f',
-  core: '#242f34',
-  bronze: '#a9834f',
-  bronzeDark: '#5d482d',
-  crown: '#1b2428',
-  amber: '#ffd596',
-  amberHot: '#ffe6bd',
-  amberDeep: '#f1b46a',
-  cool: '#8fc4de',
-  foliage: '#4e7558',
-  foliageLight: '#6a9270',
-  foliageDark: '#2f4d3b',
-  planter: '#5d6a63',
-}
-
-function WarmStrip({
-  position,
-  size,
-  color = PALETTE.amber,
-  opacity = 0.95,
-  rotationY = 0,
-}: {
-  position: [number, number, number]
-  size: [number, number, number]
-  color?: string
-  opacity?: number
-  rotationY?: number
-}) {
-  return (
-    <mesh position={position} rotation={[0, rotationY, 0]}>
-      <boxGeometry args={size} />
-      <Basic color={color} opacity={opacity} />
-    </mesh>
-  )
-}
-
-function Planter({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
-  const blobs = [
-    { pos: [-0.32, 0.56, 0.05] as [number, number, number], r: 0.4 },
-    { pos: [0.25, 0.62, -0.08] as [number, number, number], r: 0.46 },
-    { pos: [0.02, 0.86, 0.04] as [number, number, number], r: 0.36 },
-  ]
-  return (
-    <group position={position} scale={scale}>
-      <mesh position={[0, 0.2, 0]}>
-        <boxGeometry args={[1.15, 0.4, 1.05]} />
-        <Std color={PALETTE.planter} roughness={0.82} />
-      </mesh>
-      {blobs.map((blob, index) => (
-        <mesh key={index} position={blob.pos}>
-          <icosahedronGeometry args={[blob.r, 1]} />
-          <Std color={index === 1 ? PALETTE.foliageLight : PALETTE.foliage} roughness={0.92} />
-        </mesh>
-      ))}
-    </group>
-  )
-}
-
-function Tree({ position, scale = 1 }: { position: [number, number, number]; scale?: number }) {
-  return (
-    <group position={position} scale={scale}>
-      <mesh position={[0, 0.9, 0]}>
-        <cylinderGeometry args={[0.09, 0.15, 1.8, 7]} />
-        <Std color="#6b5640" roughness={0.95} />
-      </mesh>
-      <mesh position={[0, 2.05, 0]}>
-        <icosahedronGeometry args={[0.72, 1]} />
-        <Std color={PALETTE.foliage} roughness={0.95} />
-      </mesh>
-      <mesh position={[0.38, 1.72, 0.16]}>
-        <icosahedronGeometry args={[0.48, 1]} />
-        <Std color={PALETTE.foliageLight} roughness={0.95} />
-      </mesh>
-    </group>
-  )
-}
-
-function Car({ x, z, color }: { x: number; z: number; color: string }) {
-  return (
-    <group position={[x, 0, z]}>
-      <mesh position={[0, 0.5, 0]}>
-        <boxGeometry args={[1.75, 0.42, 3.6]} />
-        <Std color={color} roughness={0.35} metalness={0.55} />
-      </mesh>
-      <mesh position={[0, 0.8, -0.1]}>
-        <boxGeometry args={[1.45, 0.32, 1.9]} />
-        <Std color="#16212a" roughness={0.2} metalness={0.6} />
-      </mesh>
-      {[-1, 1].map((side) =>
-        [-1.15, 1.15].map((wheelZ) => (
-          <mesh key={`${side}-${wheelZ}`} position={[side * 0.86, 0.28, wheelZ]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.27, 0.27, 0.18, 10]} />
-            <Std color="#0b0f12" roughness={0.9} />
-          </mesh>
-        )),
-      )}
-    </group>
-  )
-}
-
-/** A unit is "lit" when the current reveal/spotlight asks for it. */
-function useRevealState() {
-  const reveal = useProjectStore((state) => state.reveal)
-  const xray = useProjectStore((state) => state.xray)
-  const selectedUnitId = useProjectStore((state) => state.selectedUnitId)
-  return { reveal, xray, selectedUnitId }
-}
-
-function unitLit(
-  bay: UnitBay,
-  reveal: ReturnType<typeof useRevealState>['reveal'],
-  xray: string,
-  teamMode: boolean,
-): boolean {
-  if (!reveal || xray === 'off') return false
-  if (!reveal.floorIds.includes(bay.unit.floorId)) return false
-  if (reveal.availableOnly && bay.unit.status !== 'available') return false
-  if (!teamMode && !bay.unit.publicVisible) return false
-  return true
-}
-
-/* ------------------------------------------------------------------ */
-/* Envelope pieces shared by the plates                                */
-/* ------------------------------------------------------------------ */
-
-const flutedTexture = () => stoneCladding('fluted')
-const smoothStoneTexture = () => stoneCladding('smooth')
-const glazingTexture = () => retailGlazing()
-const bronzeTexture = () => bronzeFinish()
-const signTexture = () => signageBand()
-const louvreTexture = () => louvreScreen()
-
-/** Outer face of a bay (world z), given the bay group sits at `bay.z`. */
-function bayFace(bay: UnitBay): number {
-  return bay.z + bay.side * (bay.depth / 2)
-}
-
-/**
- * Slab band: the pale stone edge visible on every level of the elevations.
- * `shell` marks it as envelope geometry so X-ray can fade it.
- */
-function SlabBand({ h, proud = 0.55, dark = PALETTE.slab }: { h: number; proud?: number; dark?: string }) {
-  return (
-    <mesh position={[0, h - 0.14, 0]}>
-      <boxGeometry args={[TOWER_WIDTH + proud, 0.28, TOWER_DEPTH + proud]} />
-      <Std color={dark} roughness={0.72} metalness={0.1} shell />
-    </mesh>
-  )
-}
-
-/**
- * Bronze fin. Placed in plate space by the caller: the blade stands proud of
- * the wall it is fixed to, so it throws a real shadow instead of z-fighting
- * with the plane behind it. `z` is the wall face it sits on and `out` is how far
- * the blade projects towards the boulevard.
- */
-function Fin({
-  x,
-  y,
-  z,
-  h,
-  depth = 0.62,
-  out = 0.42,
-  side = 1,
-}: {
-  x: number
-  y: number
-  z: number
-  h: number
-  depth?: number
-  out?: number
-  side?: 1 | -1
-}) {
-  const texture = bronzeTexture()
-  return (
-    <mesh position={[x, y, z + side * (out - depth / 2)]}>
-      <boxGeometry args={[0.16, Math.max(0.3, h - 0.5), depth]} />
-      <Std map={texture} color="#ffffff" roughness={0.34} metalness={0.72} shell />
-    </mesh>
-  )
-}
-
-/**
- * Showroom and residence glazing: one textured plane per bay.
- *
- * The plane sits 0.1 m proud of the wall (never coplanar, which is what caused
- * the flickering patches) and carries the whole slot rhythm in its texture, so
- * a floor costs one draw instead of a hundred. The pattern is baked with the
- * stone piers between the slots, so it reads as a wall with openings rather
- * than glass stuck onto a box.
- */
-function GlazingSlots({
-  bay,
-  h,
-  variant,
-  brightness = 0.42,
-}: {
-  bay: UnitBay
-  h: number
-  variant: number
-  brightness?: number
-}) {
-  const slot = slotBayTiled(variant, Math.max(1, Math.round(bay.width / 11)))
-  const face = bayFace(bay) - bay.z
-  // How many slot groups of four across this bay. A 43′ module gets two.
-
-  return (
-    <mesh position={[0, h * 0.5, face + bay.side * 0.1]}>
-      <planeGeometry args={[bay.width - 0.15, h * 0.94]} />
-      <Std
-        map={slot}
-        color="#ffffff"
-        roughness={0.62}
-        metalness={0.1}
-        envMapIntensity={0.4}
-        emissiveMap={slot}
-        emissive="#ffdcae"
-        emissiveIntensity={brightness}
-      />
-    </mesh>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* Shop / showroom plates                                              */
-/* ------------------------------------------------------------------ */
-
-function ShopPlate({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
-  const { h, index } = item
-  const { reveal, xray, selectedUnitId } = useRevealState()
-  const teamMode = useProjectStore((state) => state.teamMode)
-  const glass = glazingTexture()
-  const sign = signTexture()
-  const bronze = bronzeTexture()
-  const stone = flutedTexture()
-  const stoneSmooth = smoothStoneTexture()
-
-  // Level 01 is the full-height glazed shopfront; the showroom levels above are
-  // pale stone with tall slots, and L07 carries the planted sky-garden terrace.
-  const glazed = index === 0
-  const skyGarden = index === 6
-
-  const litSet = useMemo(() => {
-    const set = new Set<string>()
-    if (!reveal) return set
-    for (const bay of bays) {
-      if (unitLit(bay, reveal, xray, teamMode)) set.add(bay.unit.id)
+/** The boulevard ramps and steps, each drawn with the level it lands on. */
+function addEntrance(b: Builder, index: number) {
+  const base = STACK[index].y
+  for (const ramp of Object.values(ENTRY_RAMPS)) {
+    if (ramp.level !== index) continue
+    const n = 24
+    const zAt = (u: number) => wz(PLATE_D - u * (PLATE_D - ramp.inner))
+    const p = (u: number, x: number, lift = 0): number[] => [wx(x), entryRampY(ramp, u) - base + lift, zAt(u)]
+    const T = 0.3
+    for (let i = 0; i < n; i += 1) {
+      const u0 = i / n
+      const u1 = (i + 1) / n
+      const [a0, b0] = ramp.edges(u0)
+      const [a1, b1] = ramp.edges(u1)
+      // Running surface with grip ribs, and the soffit
+      b.quad(p(u0, a0, 0.012), p(u0, b0, 0.012), p(u1, b1, 0.012), p(u1, a1, 0.012), 'concrete')
+      b.quad(p(u0, b0, -0.28), p(u0, a0, -0.28), p(u1, a1, -0.28), p(u1, b1, -0.28), 'concrete')
+      const m = (u0 + u1) / 2
+      const [am, bm] = ramp.edges(m)
+      b.quad(p(u0, a0 + 0.8, 0.02), p(u0, b0 - 0.8, 0.02), p(m, bm - 0.8, 0.02), p(m, am + 0.8, 0.02), 'asphalt')
+      // Upstand walls with a dark capping; the basement ramp's go down to the floor
+      const drop = (u: number) => (index === 0 ? base - entryRampY(ramp, u) : -0.45)
+      for (const [x0, x1] of [[a0, a1], [b0, b1]]) {
+        b.quad(p(u0, x0 + T, drop(u0)), p(u1, x1 + T, drop(u1)), p(u1, x1 + T, 0.95), p(u0, x0 + T, 0.95), 'slab')
+        b.quad(p(u1, x1 - T, drop(u1)), p(u0, x0 - T, drop(u0)), p(u0, x0 - T, 0.95), p(u1, x1 - T, 0.95), 'slab')
+        b.quad(p(u0, x0 - T, 0.95), p(u0, x0 + T, 0.95), p(u1, x1 + T, 0.95), p(u1, x1 - T, 0.95), 'dark')
+        if (i === 0) b.quad(p(0, x0 - T, drop(0)), p(0, x0 + T, drop(0)), p(0, x0 + T, 0.95), p(0, x0 - T, 0.95), 'slab')
+        if (i === n - 1) b.quad(p(1, x1 + T, drop(1)), p(1, x1 - T, drop(1)), p(1, x1 - T, 0.95), p(1, x1 + T, 0.95), 'slab')
+      }
     }
-    return set
-  }, [bays, reveal, xray, teamMode])
-
-  return (
-    <group>
-      {/* Slab */}
-      <mesh position={[0, 0.11, 0]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.3, 0.22, TOWER_DEPTH + 0.3]} />
-        <Std color={PALETTE.slabDark} roughness={0.7} metalness={0.2} shell />
-      </mesh>
-
-      {/* Structural end walls, in pale stone with a bronze corner blade */}
-      {[-1, 1].map((side) => (
-        <group key={side}>
-          <mesh position={[side * (HALF_W - 0.16), h / 2, 0]}>
-            <boxGeometry args={[0.32, h - 0.22, TOWER_DEPTH]} />
-            <Std map={stone} color="#ffffff" roughness={0.8} shell />
-          </mesh>
-          <mesh position={[side * (HALF_W - 0.02), h / 2, HALF_D - 0.02]}>
-            <boxGeometry args={[0.34, h - 0.3, 0.34]} />
-            <Std map={bronze} color="#ffffff" roughness={0.34} metalness={0.7} shell />
-          </mesh>
-        </group>
-      ))}
-
-      {bays.map((bay) => {
-        const meta = STATUS_META[bay.unit.status]
-        const face = bayFace(bay)
-        const lit = litSet.has(bay.unit.id)
-        const chosen = selectedUnitId === bay.unit.id
-        return (
-          <group key={bay.unit.id} position={[bay.x, 0, bay.z]}>
-            {/* The unit volume. Ground frontage is glazed; the showroom levels
-                are pale stone, so the slots read as openings in a solid wall. */}
-            <mesh position={[0, h / 2, 0]}>
-              <boxGeometry args={[bay.width, h - 0.55, bay.depth]} />
-              {glazed && bay.side === 1 ? (
-                <Std
-                  map={glass}
-                  color="#ffffff"
-                  roughness={0.16}
-                  metalness={0.5}
-                  envMapIntensity={1.1}
-                  emissiveMap={glass}
-                  emissive="#ffd9a4"
-                  emissiveIntensity={0.5}
-                />
-              ) : (
-                <Std map={stone} color="#ffffff" roughness={0.76} metalness={0.08} />
-              )}
-            </mesh>
-
-            {/* Ground-floor shopfront: a separate plane 40 mm proud of the box so
-                it can never z-fight with the volume behind it. */}
-            {glazed && bay.side === 1 && (
-              <mesh position={[0, h * 0.46, face - bay.z + 0.04]}>
-                <planeGeometry args={[bay.width - 0.34, h * 0.82]} />
-                <Std
-                  map={glass}
-                  color="#ffffff"
-                  roughness={0.1}
-                  metalness={0.4}
-                  envMapIntensity={1.2}
-                  emissiveMap={glass}
-                  emissive="#ffe0ae"
-                  emissiveIntensity={lit ? 0.95 : 0.52}
-                />
-              </mesh>
-            )}
-
-            {/* Sign fascia above each ground-floor shopfront */}
-            {glazed && bay.side === 1 && (
-              <mesh position={[0, h - 0.62, face - bay.z + 0.06]}>
-                <planeGeometry args={[bay.width - 0.26, 0.4]} />
-                <Basic map={sign} color="#ffffff" opacity={0.92} />
-              </mesh>
-            )}
-
-            {/* Showroom levels: the slot rhythm, with a bronze fin on each pier */}
-            {!glazed && bay.side === 1 && (
-              <>
-                <GlazingSlots bay={bay} h={h} variant={(index + Math.round(bay.t * 7)) % 3} brightness={lit ? 0.8 : 0.42} />
-                {[0, 1, 2, 3].map((slot) => (
-                  <Fin
-                    key={slot}
-                    x={(slot / 3 - 0.5) * bay.width * 0.8}
-                    y={h / 2}
-                    z={bay.depth / 2}
-                    h={h}
-                    depth={0.5}
-                    out={0.34}
-                  />
-                ))}
-              </>
-            )}
-
-            {/* Party-line mullion, buried in the wall and proud of it */}
-            <mesh position={[bay.width / 2, h / 2, 0]}>
-              <boxGeometry args={[0.1, h - 0.6, bay.depth - 0.1]} />
-              <Std map={bronze} color="#ffffff" roughness={0.5} metalness={0.55} shell />
-            </mesh>
-
-            {/* Per-unit status glow: the X-ray read-out */}
-            {lit && (
-              <mesh position={[0, h * 0.5, face - bay.z + 0.1]}>
-                <planeGeometry args={[bay.width - 0.2, h * 0.8]} />
-                <Basic color={bay.unit.status === 'available' ? '#5fd3a0' : meta.color} opacity={0.26} />
-              </mesh>
-            )}
-
-            {chosen && <Edges threshold={20} color="#f4c676" lineWidth={2} />}
-          </group>
-        )
-      })}
-
-      {/* Boulevard canopy running the full frontage */}
-      <mesh position={[0, h - 0.18, FRONT_FACE + 0.9]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.6, 0.16, 2.2]} />
-        <Std map={bronze} color="#ffffff" roughness={0.4} metalness={0.6} shell />
-      </mesh>
-      <WarmStrip
-        position={[0, h - 0.3, FRONT_FACE + 1.96]}
-        size={[TOWER_WIDTH - 1.2, 0.06, 0.06]}
-        color={PALETTE.amberDeep}
-        opacity={index === 0 ? 0.95 : 0.7}
-      />
-
-      {/* Ledger LED lines above the showroom frontage: the warm wash the film
-          shows under each slab band, drawn as one thin emissive strip per level
-          rather than a full-height pattern that would tile into a grid. */}
-      {index >= 1 && index <= 5 && (
-        <mesh position={[0, h * 0.955, FRONT_FACE + 0.34]}>
-          <boxGeometry args={[TOWER_WIDTH - 0.8, 0.05, 0.05]} />
-          <Basic color={PALETTE.amberHot} opacity={0.72} />
-        </mesh>
-      )}
-
-      {/* Planted ledge at L03, as on the film's double-height retail bays */}
-      {index === 2 && (
-        <group>
-          <mesh position={[0, h - 0.06, FRONT_FACE + 0.85]}>
-            <boxGeometry args={[TOWER_WIDTH + 0.3, 0.26, 1.8]} />
-            <Std color={PALETTE.stoneLight} roughness={0.62} shell />
-          </mesh>
-          {[-32, -24, -16, -8, 0, 8, 16, 24, 32].map((x) => (
-            <Planter key={x} position={[x, h + 0.08, FRONT_FACE + 0.95]} scale={0.78} />
-          ))}
-          <WarmStrip
-            position={[0, h - 0.24, FRONT_FACE + 1.7]}
-            size={[TOWER_WIDTH - 1.4, 0.05, 0.05]}
-            color={PALETTE.amberDeep}
-            opacity={0.55}
-          />
-        </group>
-      )}
-
-      {/* Sky garden: L07 oversails the parking below as a planted terrace band */}
-      {skyGarden && (
-        <group>
-          <mesh position={[0, 0.26, FRONT_FACE + 1.55]}>
-            <boxGeometry args={[TOWER_WIDTH + 2.4, 0.5, 3.4]} />
-            <Std map={stoneSmooth} color="#ffffff" roughness={0.66} metalness={0.08} shell />
-          </mesh>
-          {/* Bronze edge of the overhang, lit from below */}
-          <mesh position={[0, 0.0, FRONT_FACE + 3.2]}>
-            <boxGeometry args={[TOWER_WIDTH + 2.4, 0.18, 0.22]} />
-            <Std map={bronze} color="#ffffff" roughness={0.32} metalness={0.72} shell />
-          </mesh>
-          <WarmStrip
-            position={[0, -0.1, FRONT_FACE + 1.7]}
-            size={[TOWER_WIDTH + 1.6, 0.05, 0.05]}
-            color={PALETTE.amberDeep}
-            opacity={0.7}
-          />
-          {Array.from({ length: 11 }, (_, i) => -34 + i * 6.8).map((x) => (
-            <Planter key={`sg-${x}`} position={[x, 0.6, FRONT_FACE + 1.7]} scale={0.92} />
-          ))}
-          {[-27, -13, 1, 15, 29].map((x) => (
-            <Tree key={`sgt-${x}`} position={[x, 0.58, FRONT_FACE + 1.5]} scale={0.92} />
-          ))}
-          {/* Glass balustrade at the terrace edge */}
-          <mesh position={[0, 1.24, FRONT_FACE + 3.18]}>
-            <boxGeometry args={[TOWER_WIDTH + 2.2, 1.0, 0.05]} />
-            <Std color={PALETTE.glassBright} roughness={0.08} metalness={0.7} transparent opacity={0.32} shell />
-          </mesh>
-        </group>
-      )}
-
-      <SlabBand h={h} />
-    </group>
-  )
+    // Direction arrows on the slope
+    const s = ENTRY_FLOW.in === ramp.id ? 1 : -1
+    const mid = (v: number) => (ramp.edges(v)[0] + ramp.edges(v)[1]) / 2
+    for (const u of [0.25, 0.62]) {
+      const at = (du: number, off: number) => p(u + s * du, mid(u + s * du) + s * off, 0.035)
+      b.quad(at(-0.1, -0.3), at(-0.1, 0.3), at(0.02, 0.3), at(0.02, -0.3), 'paint', '#f0ead8')
+      b.quad(at(0.02, -1.2), at(0.02, 1.2), at(0.1, 0), at(0.1, 0), 'paint', '#f0ead8')
+    }
+  }
+  if (index !== STREET_INDEX) return
+  // The beam that carries the head of the ramp up
+  b.box(wx(45.4), wx(58.4), -0.6, -0.24, wz(226), wz(228), 'concrete')
+  // Steps either side
+  const { foot, head, count } = ENTRY_STEPS
+  const tread = (foot - head) / count
+  for (const [x0, x1] of ENTRY_STEPS.sides) {
+    b.box(wx(x0), wx(x1), -base - 0.24, -base + 0.015, wz(foot), wz(PLATE_D), 'tile')
+    b.box(wx(x0), wx(x1), -0.24, 0, wz(228), wz(head), 'tile')
+    for (let i = 0; i < count; i += 1) {
+      const y = -base + (STREET_FLOOR_Y * (i + 1)) / count
+      b.box(wx(x0), wx(x1), y - 0.3, y, wz(foot - tread * (i + 1)), wz(foot - tread * i), 'tile')
+    }
+  }
+  for (const g of ENTRY_GUARDS) {
+    if (g.kind !== 'glass') continue
+    b.box(wx(g.x0), wx(g.x1), g.y0 - base, g.y1 - base, wz(g.z0), wz(g.z1), 'glass')
+    b.box(wx(g.x0), wx(g.x1), g.y1 - base, g.y1 - base + 0.05, wz(g.z0), wz(g.z1), 'bronze')
+  }
 }
-
-/* ------------------------------------------------------------------ */
-/* Parking decks                                                       */
-/* ------------------------------------------------------------------ */
-
-function ParkingDeck({ item }: { item: StackItem }) {
-  const { h, index } = item
-  const carColors = ['#2c3942', '#9aa3a8', '#17222b', '#4a4f56', '#c7c4bc', '#1f3347']
-  // Parked in the back and middle rows; the front half of the deck (z ≈ 4–14)
-  // stays clear as the drive aisle for the vehicle walkthrough.
-  const carRows = [-HALF_D + 5.5, 0]
-  const columnRows = [-HALF_D + 5.5, 0, HALF_D - 0.45]
-  const columns = Array.from({ length: 9 }, (_, i) => -HALF_W + 4.4 + i * 8.6)
-  const louvre = louvreTexture()
-  const bronze = bronzeTexture()
-  const reveal = useProjectStore((state) => state.reveal)
-  const focused = Boolean(reveal && reveal.floorIds.includes(item.floor.id))
-
-  return (
-    <group>
-      <mesh position={[0, 0.13, 0]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.4, 0.26, TOWER_DEPTH + 0.2]} />
-        <Std color={PALETTE.slabDark} roughness={0.72} metalness={0.18} shell />
-      </mesh>
-
-      {/* Open-sided deck: columns only, so the cars stay visible */}
-      {columns.map((x) =>
-        columnRows.map((z) => (
-          <mesh key={`${x}-${z}`} position={[x, h / 2, z]}>
-            <boxGeometry args={[0.5, h, 0.5]} />
-            <Std color="#8e9598" roughness={0.75} metalness={0.12} />
-          </mesh>
-        )),
-      )}
-
-      {/* End walls. The east end is a bronze louvre screen, as on the film's
-          garage bands. The west end faces the ramp tower, so it is a plain
-          screen with the bronze-framed opening the car drives through at every
-          deck, rather than a louvre the car would have to pass through. */}
-      {[-1, 1].map((side) =>
-        side === 1 ? (
-          <group key={side}>
-            <mesh position={[side * (HALF_W - 0.18), h / 2, 0]}>
-              <boxGeometry args={[0.36, h, TOWER_DEPTH]} />
-              <Std color="#2b3336" roughness={0.82} />
-            </mesh>
-            <mesh position={[side * (HALF_W - 0.34), h / 2, 0]} rotation={[0, side * (Math.PI / 2), 0]}>
-              <planeGeometry args={[TOWER_DEPTH - 0.6, h - 0.5]} />
-              <Std map={louvre} color="#ffffff" roughness={0.7} metalness={0.25} emissiveMap={louvre} emissive="#ffc98a" emissiveIntensity={0.28} />
-            </mesh>
-          </group>
-        ) : (
-          <group key={side}>
-            {/* South of the opening, the head over it, and north of it */}
-            {[
-              { from: -HALF_D, to: RAMP_DOOR.z0 },
-              { from: RAMP_DOOR.z1, to: HALF_D },
-            ].map((piece) => (
-              <mesh key={piece.from} position={[-(HALF_W - 0.18), h / 2, (piece.from + piece.to) / 2]}>
-                <boxGeometry args={[0.36, h, piece.to - piece.from]} />
-                <Std color="#2b3336" roughness={0.82} />
-              </mesh>
-            ))}
-            <mesh position={[-(HALF_W - 0.18), h - 0.55, (RAMP_DOOR.z0 + RAMP_DOOR.z1) / 2]}>
-              <boxGeometry args={[0.36, 1.1, RAMP_DOOR.z1 - RAMP_DOOR.z0]} />
-              <Std color="#2b3336" roughness={0.82} />
-            </mesh>
-            {/* The opening itself: recessed dark reveal with a bronze frame and
-                a warm line at head height, so the way out reads from the deck */}
-            <mesh position={[-(HALF_W - 0.02), 1.62, (RAMP_DOOR.z0 + RAMP_DOOR.z1) / 2]} rotation={[0, Math.PI / 2, 0]}>
-              <planeGeometry args={[RAMP_DOOR.z1 - RAMP_DOOR.z0, Math.min(3.2, h - 1.2)]} />
-              <Std color="#0d1a21" roughness={0.5} metalness={0.3} />
-            </mesh>
-            {[RAMP_DOOR.z0, RAMP_DOOR.z1].map((z) => (
-              <mesh key={`jamb-${z}`} position={[-(HALF_W - 0.44), 1.62, z]}>
-                <boxGeometry args={[0.16, 3.3, 0.16]} />
-                <meshStandardMaterial color="#b8935c" roughness={0.34} metalness={0.72} />
-              </mesh>
-            ))}
-            <mesh position={[-(HALF_W - 0.44), 3.28, (RAMP_DOOR.z0 + RAMP_DOOR.z1) / 2]}>
-              <boxGeometry args={[0.16, 0.16, RAMP_DOOR.z1 - RAMP_DOOR.z0]} />
-              <meshStandardMaterial color="#b8935c" roughness={0.34} metalness={0.72} />
-            </mesh>
-            <mesh position={[-(HALF_W - 0.3), 3.12, (RAMP_DOOR.z0 + RAMP_DOOR.z1) / 2]} rotation={[0, Math.PI / 2, 0]}>
-              <planeGeometry args={[RAMP_DOOR.z1 - RAMP_DOOR.z0 - 0.3, 0.07]} />
-              <Basic color={PALETTE.amberHot} opacity={0.85} />
-            </mesh>
-          </group>
-        ),
-      )}
-
-      {/* Rear service wall, screened so the deck reads as enclosed from behind */}
-      <mesh position={[0, h / 2, -HALF_D + 0.2]} rotation={[0, 0, 0]}>
-        <planeGeometry args={[TOWER_WIDTH - 0.8, h - 0.4]} />
-        <Std map={louvre} color="#ffffff" roughness={0.7} metalness={0.25} emissiveMap={louvre} emissive="#ffc98a" emissiveIntensity={0.22} />
-      </mesh>
-
-      {/* Service core at the east end */}
-      <mesh position={[-HALF_W + 4.4, h / 2, 0]}>
-        <boxGeometry args={[6.4, h - 0.3, 7.6]} />
-        <Std color={PALETTE.core} roughness={0.55} metalness={0.25} />
-      </mesh>
-
-      {/* Parked cars */}
-      {Array.from({ length: 12 }).map((_, i) => {
-        const z = carRows[i % carRows.length]
-        const x = -HALF_W + 13 + Math.floor(i / carRows.length) * 9.2
-        return <Car key={i} x={x} z={z} color={carColors[(i + index) % carColors.length]} />
-      })}
-
-      {/* Deck guide strip and the bronze fascia closing the open edge */}
-      <WarmStrip
-        position={[0, h - 0.32, FRONT_FACE + 0.16]}
-        size={[TOWER_WIDTH - 1.5, 0.06, 0.08]}
-        color={PALETTE.amberDeep}
-        opacity={focused ? 0.85 : 0.55}
-      />
-      <mesh position={[0, h - 0.5, FRONT_FACE + 0.22]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.5, 0.34, 0.2]} />
-        <Std map={bronze} color="#ffffff" roughness={0.36} metalness={0.68} shell />
-      </mesh>
-
-      <SlabBand h={h} proud={0.6} />
-    </group>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* Residence floors: stone piers, tall glazing, planted terraces        */
-/* ------------------------------------------------------------------ */
-
-function ResidencePlate({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
-  const { h, index } = item
-  const { reveal, xray } = useRevealState()
-  const teamMode = useProjectStore((state) => state.teamMode)
-  const fluted = flutedTexture()
-  const stone = smoothStoneTexture()
-
-  const litSet = useMemo(() => {
-    const set = new Set<string>()
-    if (!reveal) return set
-    for (const bay of bays) if (unitLit(bay, reveal, xray, teamMode)) set.add(bay.unit.id)
-    return set
-  }, [bays, reveal, xray, teamMode])
-
-  const lit = litSet.size > 0
-  // Planted terraces on two of the six residential levels, as on the elevation.
-  const terraceLevel = index === 19 || index === 22
-
-  return (
-    <group>
-      <mesh position={[0, 0.12, 0]}>
-        <boxGeometry args={[TOWER_WIDTH + 0.5, 0.24, TOWER_DEPTH + 0.5]} />
-        <Std color={PALETTE.slab} roughness={0.68} metalness={0.18} shell />
-      </mesh>
-
-      {/* Lift and stair core in the middle of the passage */}
-      <mesh position={[0, h / 2, 0]}>
-        <boxGeometry args={[7.2, h - 0.3, PASSAGE_W + 1.6]} />
-        <Std color={PALETTE.core} roughness={0.5} metalness={0.3} shell />
-      </mesh>
-
-      {bays.map((bay) => {
-        const meta = STATUS_META[bay.unit.status]
-        const face = bayFace(bay)
-        const isLit = litSet.has(bay.unit.id)
-        return (
-          <group key={bay.unit.id} position={[bay.x, 0, bay.z]}>
-            {/* Apartment volume in pale stone; the slots cut through visually. */}
-            <mesh position={[0, h / 2, 0]}>
-              <boxGeometry args={[bay.width, h - 0.45, bay.depth]} />
-              <Std map={fluted} color="#ffffff" roughness={0.68} metalness={0.06} shell />
-            </mesh>
-
-            {bay.side === 1 && (
-              <GlazingSlots bay={bay} h={h} variant={(index + Math.round(bay.t * 5)) % 3} brightness={isLit ? 0.7 : 0.34} />
-            )}
-
-            {/* Stone pier framing each apartment, standing 0.14 m proud */}
-            {[-1, 1].map((edge) => (
-              <mesh
-                key={edge}
-                position={[edge * (bay.width / 2 - 0.28), h / 2, face - bay.z + bay.side * 0.07]}
-              >
-                <boxGeometry args={[0.56, h - 0.42, 0.16]} />
-                <Std map={stone} color="#ffffff" roughness={0.66} shell />
-              </mesh>
-            ))}
-
-            {/* Balcony slab + glass balustrade on the outer face */}
-            <mesh position={[0, 0.34, face - bay.z + bay.side * 0.5]}>
-              <boxGeometry args={[bay.width - 0.6, 0.16, 1.05]} />
-              <Std color={PALETTE.stoneLight} roughness={0.6} shell />
-            </mesh>
-            <mesh position={[0, 0.78, face - bay.z + bay.side * 1.0]}>
-              <boxGeometry args={[bay.width - 0.65, 0.72, 0.05]} />
-              <Std color={PALETTE.glassBright} roughness={0.08} metalness={0.7} transparent opacity={0.42} shell />
-            </mesh>
-
-            {/* Bronze fin pair at the party line, as on the elevation */}
-            {[-0.46, 0.46].map((offset) => (
-              <Fin
-                key={offset}
-                x={offset * bay.width}
-                y={h / 2}
-                z={bay.depth / 2}
-                h={h}
-                depth={0.56}
-                out={0.4}
-              />
-            ))}
-
-            {/* Party wall between apartments */}
-            <mesh position={[bay.width / 2, h / 2, 0]}>
-              <boxGeometry args={[0.1, h - 0.5, bay.depth - 0.1]} />
-              <Std color={PALETTE.stoneDark} roughness={0.75} shell />
-            </mesh>
-
-            {isLit && (
-              <>
-                <mesh position={[0, h * 0.48, face - bay.z + bay.side * 0.12]}>
-                  <planeGeometry args={[Math.max(2.2, bay.width - 2.2), h * 0.6]} />
-                  <Basic color={bay.unit.status === 'available' ? '#5fd3a0' : meta.color} opacity={0.26} />
-                </mesh>
-                <Html
-                  position={[0, h * 0.5, face - bay.z + bay.side * 0.95]}
-                  center
-                  zIndexRange={[4, 1]}
-                  style={{ pointerEvents: 'none' }}
-                >
-                  <div className={`reveal-pin reveal-pin--${bay.unit.status}`}>
-                    <strong>{bay.unit.code}</strong>
-                    <em>{meta.label}</em>
-                  </div>
-                </Html>
-              </>
-            )}
-          </group>
-        )
-      })}
-
-      {/* One continuous luminous line under the slab band, unifying the stack
-          the way the film's upper block is tied together by a light reveal. */}
-      <mesh position={[0, h * 0.955, FRONT_FACE + 0.3]}>
-        <boxGeometry args={[TOWER_WIDTH - 1.2, 0.05, 0.05]} />
-        <Basic color={PALETTE.amberHot} opacity={lit ? 0.9 : 0.55} />
-      </mesh>
-
-      {/* Planted terrace bands */}
-      {terraceLevel && (
-        <group>
-          <mesh position={[0, h - 0.02, FRONT_FACE + 1.0]}>
-            <boxGeometry args={[TOWER_WIDTH + 0.6, 0.3, 2.1]} />
-            <Std color={PALETTE.stoneLight} roughness={0.64} shell />
-          </mesh>
-          {[-30, -22, -14, -6, 2, 10, 18, 26, 34].map((x) => (
-            <Planter key={`t-${x}`} position={[x, h + 0.12, FRONT_FACE + 1.1]} scale={0.8} />
-          ))}
-          {[-24, -8, 8, 24].map((x) => (
-            <Tree key={`tt-${x}`} position={[x, h + 0.1, FRONT_FACE + 0.9]} scale={0.72} />
-          ))}
-        </group>
-      )}
-
-      <SlabBand h={h} proud={0.65} dark={PALETTE.stoneLight} />
-    </group>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* Roof: crown, helipad, generators, tanks                             */
-/* ------------------------------------------------------------------ */
-
-/** Deep charcoal crown that oversails the roof, with a lit underside. */
-function Crown() {
-  const band = PALETTE.crown
-  const overhang = 1.6
-  const height = 3.1
-  return (
-    <group>
-      {/* Four fascia bands, inset from the corners so a shadow gap reads */}
-      {[-1, 1].map((side) => (
-        <mesh key={`front-${side}`} position={[0, 1.5, side * (HALF_D + overhang / 2)]}>
-          <boxGeometry args={[TOWER_WIDTH + overhang * 2, height, overhang]} />
-          <Std color={band} roughness={0.5} metalness={0.35} />
-        </mesh>
-      ))}
-      {[-1, 1].map((side) => (
-        <mesh key={`side-${side}`} position={[side * (HALF_W + overhang / 2), 1.5, 0]}>
-          <boxGeometry args={[overhang, height, TOWER_DEPTH]} />
-          <Std color={band} roughness={0.5} metalness={0.35} />
-        </mesh>
-      ))}
-      {/* Bronze soffit line: the warm edge under the crown in the film */}
-      <WarmStrip
-        position={[0, -0.06, HALF_D + overhang - 0.1]}
-        size={[TOWER_WIDTH + overhang * 2 - 0.4, 0.06, 0.06]}
-        color={PALETTE.amberDeep}
-        opacity={0.85}
-      />
-      {[-1, 1].map((side) => (
-        <WarmStrip
-          key={`soffit-${side}`}
-          position={[side * (HALF_W + overhang - 0.1), -0.06, 0]}
-          size={[0.06, 0.06, TOWER_DEPTH - 0.6]}
-          color={PALETTE.amberDeep}
-          opacity={0.7}
-        />
-      ))}
-      {/* Wordmark on the front band */}
-      <Html position={[0, 1.55, HALF_D + overhang + 0.04]} center zIndexRange={[4, 2]} style={{ pointerEvents: 'none' }}>
-        <div className="tower-sign tower-sign--crown">
-          <span className="tower-sign__mark" aria-hidden="true" />
-          <strong>SERENE HEIGHTS</strong>
-        </div>
-      </Html>
-    </group>
-  )
-}
-
-function RoofPlate({ item }: { item: StackItem }) {
-  void item
-  const padR = (70 * FT) / 2
-  return (
-    <group>
-      <mesh position={[0, 0.2, 0]}>
-        <boxGeometry args={[TOWER_WIDTH - 0.4, 0.4, TOWER_DEPTH - 0.4]} />
-        <Std color="#33434e" roughness={0.74} metalness={0.18} />
-      </mesh>
-
-      {/* Parapet */}
-      {[-1, 1].map((side) => (
-        <group key={side}>
-          <mesh position={[side * (HALF_W - 0.35), 0.7, 0]}>
-            <boxGeometry args={[0.24, 0.62, TOWER_DEPTH - 0.5]} />
-            <Std color={PALETTE.stoneLight} roughness={0.7} shell />
-          </mesh>
-          <mesh position={[0, 0.7, side * (HALF_D - 0.35)]}>
-            <boxGeometry args={[TOWER_WIDTH - 0.5, 0.62, 0.24]} />
-            <Std color={PALETTE.stoneLight} roughness={0.7} shell />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Helipad: 70′ × 70′ deck with the H marking, at the west end */}
-      <group position={[-HALF_W + padR + 2.2, 0, 0]}>
-        <mesh position={[0, 0.52, 0]}>
-          <cylinderGeometry args={[padR, padR, 0.22, 48]} />
-          <Std color="#222e36" roughness={0.62} metalness={0.28} />
-        </mesh>
-        <mesh position={[0, 0.66, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[padR * 0.84, 0.08, 8, 56]} />
-          <Std color="#f0c576" emissive="#f0c576" emissiveIntensity={0.4} roughness={0.35} metalness={0.6} />
-        </mesh>
-        {[-1, 1].map((side) => (
-          <mesh key={side} position={[side * 0.62, 0.67, 0]}>
-            <boxGeometry args={[0.32, 0.06, 2.1]} />
-            <Basic color="#f8dca8" />
-          </mesh>
-        ))}
-        <mesh position={[0, 0.67, 0]}>
-          <boxGeometry args={[1.56, 0.06, 0.32]} />
-          <Basic color="#f8dca8" />
-        </mesh>
-        {[0, 1, 2, 3, 4, 5].map((i) => {
-          const angle = (i / 6) * Math.PI * 2
-          return (
-            <WarmStrip
-              key={i}
-              position={[Math.cos(angle) * padR * 1.12, 0.62, Math.sin(angle) * padR * 1.12]}
-              size={[0.3, 0.08, 0.3]}
-              color={PALETTE.amberHot}
-              opacity={0.9}
-            />
-          )
-        })}
-      </group>
-
-      {/* Generators: 3 × 1,000 kW plus 1 × 500 kW along the rear edge */}
-      {[-8, -4.6, -1.2, 2.2].map((x, i) => (
-        <mesh key={x} position={[x, 1.1, -HALF_D + 3.4]}>
-          <boxGeometry args={[2.4, 1.5, i === 3 ? 4.0 : 5.2]} />
-          <Std color="#4a5762" roughness={0.6} metalness={0.35} />
-        </mesh>
-      ))}
-
-      {/* Water tanks: 15,000 gallons each */}
-      {[0.4, 4.4].map((offset) => (
-        <group key={offset} position={[HALF_W - 5.2 + offset, 0, -HALF_D + 4.6]}>
-          <mesh position={[0, 1.5, 0]}>
-            <cylinderGeometry args={[1.95, 1.95, 2.9, 20]} />
-            <Std color="#7d8a92" roughness={0.45} metalness={0.55} />
-          </mesh>
-          <mesh position={[0, 3.05, 0]}>
-            <cylinderGeometry args={[0.5, 1.95, 0.5, 20]} />
-            <Std color="#68757d" roughness={0.5} metalness={0.5} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Roof terrace planting, set back from the parapet the crown sits on */}
-      {[-30, -22, -14, 14, 22, 30].map((x) => (
-        <Planter key={x} position={[x, 0.42, HALF_D - 3.4]} scale={0.8} />
-      ))}
-      {[-26, -18, 18, 26].map((x) => (
-        <Tree key={`t-${x}`} position={[x, 0.4, HALF_D - 2.4]} scale={0.8} />
-      ))}
-
-      <WarmStrip position={[0, 0.6, HALF_D - 1.1]} size={[TOWER_WIDTH - 4, 0.05, 0.06]} color={PALETTE.amberDeep} opacity={0.7} />
-
-      <Crown />
-    </group>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* Level wrapper: hitbox, highlight, per-unit picking                  */
-/* ------------------------------------------------------------------ */
 
 const STATUS_LABEL: Record<FloorStatus, string> = {
-  completed: 'Completed',
+  completed: 'Grey structure complete',
   construction: 'Under construction',
   planned: 'Planned',
 }
 
-function FloorGeometry({ item, bays }: { item: StackItem; bays: UnitBay[] }) {
-  const zone: ZoneId = item.floor.zone
-  if (zone === 'shop') return <ShopPlate item={item} bays={bays} />
-  if (zone === 'parking') return <ParkingDeck item={item} />
-  if (zone === 'residence') return <ResidencePlate item={item} bays={bays} />
-  return <RoofPlate item={item} />
-}
+function LevelModel({ item, open, inside, here, near, raise, ghost }: { near: boolean; item: StackItem; open: boolean; inside: boolean; here: boolean; raise: number; ghost: 'off' | GhostLook }) {
+  const plates = useProjectStore((state) => state.doorStock)
+  const watched = useCctv((state) => state.on && state.looking && cameraById(state.id)?.index === item.index)
+  const { floor, h, index } = item
+  const selected = useProjectStore((state) => state.selectedFloorId === floor.id)
+  const hovered = useProjectStore((state) => state.hoveredFloorId === floor.id)
+  const inReveal = useProjectStore((state) => Boolean(state.reveal?.floorIds.includes(floor.id)))
+  const playing = useProjectStore((state) => state.driveMode)
+  const setHoveredFloor = useProjectStore((state) => state.setHoveredFloor)
+  const group = useRef<THREE.Group>(null)
+  const solid = useMemo(() => solidOf(index), [index])
+  const bare = useSettings((state) => state.fullView) && here && index > 0
 
-/**
- * The slab band around the top of a level, as a click target. Unit pick boxes
- * cover the bays, so this thin rim is what catches a click on the projecting
- * slab edge (front, east or west) and opens the floor itself.
- */
-function FloorRimPick({ h, onPick }: { h: number; onPick: (point: THREE.Vector3) => void }) {
-  const rim: Array<{ position: [number, number, number]; size: [number, number, number] }> = [
-    { position: [0, h - 0.25, HALF_D + 0.6], size: [TOWER_WIDTH + 1.2, 0.5, 0.7] },
-    { position: [-(HALF_W + 0.6), h - 0.25, 0], size: [0.7, 0.5, TOWER_DEPTH + 1.2] },
-    { position: [HALF_W + 0.6, h - 0.25, 0], size: [0.7, 0.5, TOWER_DEPTH + 1.2] },
-  ]
+  useFrame((_, dt) => {
+    const g = group.current
+    if (!g) return
+    const goal = item.y + raise
+    if (Math.abs(g.position.y - goal) < 0.01) g.position.y = goal
+    else g.position.y += (goal - g.position.y) * (1 - Math.exp(-6 * Math.min(dt, 0.05)))
+  })
+
+  useEffect(() => {
+    if (!hovered || playing) return undefined
+    document.body.style.cursor = 'pointer'
+    return () => {
+      document.body.style.cursor = ''
+    }
+  }, [hovered, playing])
+
+  const pickH = index === ROOF_INDEX ? 3.4 : h
+  const outline = selected ? '#ffd27d' : hovered ? '#ffffff' : inReveal ? '#e8bb63' : null
+
   return (
-    <>
-      {rim.map((piece, index) => (
+    <group ref={group} position={[0, item.y, 0]}>
+      {ghost !== 'off' && <Ghost items={solid.core} look={ghost} />}
+      {ghost !== 'off' && <Ghost items={solid.shell} look={ghost === 'strong' ? 'faint' : ghost} />}
+      {ghost === 'off' && !open && <Merged items={bare ? openViewOf(index).shell : solid.shell} clear={here} />}
+      {ghost === 'off' && <Merged items={solid.core} />}
+      {inside && ghost === 'off' && <Merged items={bare ? openViewOf(index).inside : insideOf(index)} shadows={false} />}
+      {ghost === 'off' && (here || open || watched) && <Furniture index={index} following={here} />}
+      {inside && ghost === 'off' && !open && floor.zone === 'shop' && <ShopSigns index={index} />}
+      {inside && ghost === 'off' && (playing || open || index > STREET_INDEX + 1) && <Wayfinding index={index} boards={!open} />}
+      {near && playing && plates && <DoorPlates index={index} />}
+      {open && <OpenFloor item={item} />}
+
+      {!playing && !open && (
         <mesh
-          key={index}
-          position={piece.position}
-          onClick={(event) => {
+          position={[0, pickH / 2, TOWER_Z]}
+          onPointerOver={(event) => {
             event.stopPropagation()
-            onPick(event.point)
+            if (ghost === 'off') setHoveredFloor(floor.id)
+          }}
+          onPointerOut={() => {
+            if (useProjectStore.getState().hoveredFloorId === floor.id) setHoveredFloor(null)
+          }}
+          onClick={(event) => {
+            // A drag to orbit is not a click on the building.
+            if (event.delta > 6) return
+            // A storey still lifting off the opened floor lets the click through.
+            if (group.current && Math.abs(group.current.position.y - item.y - raise) > 0.5) return
+            event.stopPropagation()
+            if (ghost !== 'off') {
+              focusNetworkFloor(index)
+              return
+            }
+            // First the floor itself; its units and cards are one more click away.
+            useProjectStore.getState().viewFloor(floor.id)
           }}
         >
-          <boxGeometry args={piece.size} />
+          <boxGeometry args={[TOWER_WIDTH + 1, pickH, TOWER_DEPTH + 1]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
+          {outline && <Edges threshold={15} color={outline} lineWidth={selected ? 2.4 : 1.6} transparent opacity={0.95} />}
+        </mesh>
+      )}
+
+      {selected && !playing && !open && (
+        <Html position={[-HALF_W - 1, h / 2, FRONT_FACE + 1]} center zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+          <div className={`floor-tag${floor.zone === 'roof' ? ' floor-tag--roof' : ''}`}>
+            <span className="floor-tag__code">{floor.code}</span>
+            <span className="floor-tag__name">{floor.name}</span>
+            <span className="floor-tag__meta">
+              {STATUS_LABEL[floor.status]} · {ZONES[floor.zone].label}
+            </span>
+          </div>
+        </Html>
+      )}
+    </group>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+/* Lift cars and doors                                                  */
+/* ------------------------------------------------------------------ */
+
+const DOORS = liftStates.flatMap((lift) => lift.def.stops.flatMap((stop) => [-1, 1].map((leaf) => ({ lift, stop, leaf }))))
+
+function Lifts({ raiseFrom }: { raiseFrom: number | null }) {
+  const doors = useRef<THREE.InstancedMesh>(null)
+  const cabs = useRef<Array<THREE.Group | null>>([])
+  const cabins = useMemo(
+    () =>
+      LIFTS.map((lift) => {
+        const s = lift.shaft
+        const b = new Builder()
+        const x0 = wx(s.x0) + 0.04
+        const x1 = wx(s.x1) - 0.04
+        const z0 = wz(s.z0) + 0.04
+        const z1 = wz(s.z1) - 0.04
+        const wall = lift.shop ? 'glass' : 'wood'
+        b.box(x0, x1, -0.08, 0, z0, z1, 'floorWood')
+        b.box(x0, x1, 2.5, 2.58, z0, z1, 'dark')
+        b.box(x0 + 0.25, x1 - 0.25, 2.47, 2.5, z0 + 0.25, z1 - 0.25, 'glow')
+        if (lift.door !== '+x') b.box(x1 - 0.04, x1, 0, 2.5, z0, z1, wall)
+        if (lift.door !== '-x') b.box(x0, x0 + 0.04, 0, 2.5, z0, z1, wall)
+        b.box(x0, x1, 0, 2.5, z0, z0 + 0.04, wall)
+        if (lift.door !== '+z') b.box(x0, x1, 0, 2.5, z1 - 0.04, z1, wall)
+        // Handrail and a panel of buttons
+        b.box(x0 + 0.1, x1 - 0.1, 0.95, 0.99, z0 + 0.06, z0 + 0.1, 'bronze')
+        const px = lift.door === '+x' ? x0 + 0.06 : x1 - 0.1
+        b.box(px, px + 0.03, 1.0, 1.6, z1 - 0.55, z1 - 0.3, 'bronze')
+        return b.build()
+      }),
+    [],
+  )
+  const m = useMemo(() => new THREE.Matrix4(), [])
+  useFrame(() => {
+    liftStates.forEach((lift, i) => {
+      const cab = cabs.current[i]
+      if (cab) cab.position.y = lift.y + (raiseFrom !== null && lift.level > raiseFrom ? OPEN_GAP : 0)
+    })
+    const mesh = doors.current
+    if (!mesh) return
+    DOORS.forEach(({ lift, stop, leaf }, i) => {
+      const s = lift.def.shaft
+      const open = lift.target === null || lift.door > 0 ? (lift.level === stop ? lift.door : 0) : 0
+      const y = STACK[stop].y + 1.1 + (raiseFrom !== null && stop > raiseFrom ? OPEN_GAP : 0)
+      const w = lift.def.door === '+z' ? 1.8 * FT : 1.7 * FT
+      const slide = leaf * (w / 2 + open * w * 0.94)
+      if (lift.def.door === '+z') m.makeScale(w, 2.2, 0.05).setPosition(wx((s.x0 + s.x1) / 2) + slide, y, wz(s.z1) + 0.05)
+      else m.makeScale(0.05, 2.2, w).setPosition(wx(lift.def.door === '+x' ? s.x1 : s.x0) + (lift.def.door === '+x' ? 0.05 : -0.05), y, wz((s.z0 + s.z1) / 2) + slide)
+      mesh.setMatrixAt(i, m)
+    })
+    mesh.instanceMatrix.needsUpdate = true
+  })
+  return (
+    <group>
+      {cabins.map((items, i) => (
+        <group
+          key={LIFTS[i].id}
+          ref={(node) => {
+            cabs.current[i] = node
+          }}
+        >
+          <Merged items={items} shadows={false} />
+        </group>
+      ))}
+      <instancedMesh ref={doors} args={[undefined, undefined, DOORS.length]} frustumCulled={false} raycast={() => null}>
+        <boxGeometry args={[1, 1, 1]} />
+        <meshStandardMaterial color="#b9bdc0" roughness={0.28} metalness={0.85} />
+      </instancedMesh>
+    </group>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+export function Tower() {
+  const xray = useProjectStore((state) => state.xray)
+  const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
+  const playing = useProjectStore((state) => state.driveMode)
+  const hud = useDriveHud()
+  const openIndex = xray !== 'off' && !playing ? STACK.findIndex((item) => item.floor.id === selectedFloorId) : -1
+  const opened = openIndex >= 0 ? openIndex : null
+
+  // Furniture is drawn where somebody can see it: behind the shop glass on the
+  // boulevard, on the opened floor, and round the person walking or driving.
+  const here = playing ? STACK.findIndex((item) => item.floor.id === hud.levelId) : -1
+  const cctv = useCctv((state) => state.on)
+  const ghost = useCctv((state) => state.on && state.view !== 'cameras') && !playing
+  const netIndex = useCctv((state) => (state.view === 'tour' ? (STEPS[state.step].index ?? null) : state.view === 'network' ? state.floor : null))
+  const lookIndex = useCctv((state) => (state.on && state.looking ? (cameraById(state.id)?.index ?? null) : null))
+  const insideSet = useMemo(() => {
+    const set = new Set<number>([0, STREET_INDEX, STREET_INDEX + 1])
+    if (opened !== null) set.add(opened)
+    if (lookIndex !== null) set.add(lookIndex)
+    if (here >= 0) for (const i of [here - 1, here, here + 1]) if (i >= 0 && i < STACK.length) set.add(i)
+    return set
+  }, [opened, here, lookIndex])
+
+  // Building all 24 levels at once would freeze the page; feed them in.
+  const [ready, setReady] = useState(5)
+  useEffect(() => {
+    if (ready >= STACK.length) return undefined
+    const id = window.setTimeout(() => setReady((n) => Math.min(STACK.length, n + 4)), 0)
+    return () => window.clearTimeout(id)
+  }, [ready])
+
+  // Cars on the visitor's floor and the ones either side are drawn in full detail.
+  const close = opened ?? (playing ? Math.max(here, STREET_INDEX) : lookIndex)
+  const parked = useMemo(() => {
+    const sets = new Map<string, { name: CarName; near: boolean; cars: ParkedCar[] }>()
+    for (const item of STACK) {
+      const lift = opened !== null && item.index > opened ? OPEN_GAP : 0
+      const near = close !== null && Math.abs(item.index - close) <= (opened !== null ? 0 : 1)
+      for (const car of levelParts(item.index).cars) {
+        const { name, color } = carFor(car.tone, car.suv)
+        const key = `${name}-${near}`
+        if (!sets.has(key)) sets.set(key, { name, near, cars: [] })
+        sets.get(key)!.cars.push({ name, color, x: wx(car.fx), y: item.y + lift + 0.02, z: wz(car.fz), heading: car.heading })
+      }
+    }
+    return [...sets]
+  }, [opened, close])
+
+  materials()
+  return (
+    <group>
+      {STACK.slice(0, ready).map((item) => (
+        <LevelModel
+          key={item.floor.id}
+          item={item}
+          open={item.index === opened}
+          inside={insideSet.has(item.index)}
+          ghost={!ghost ? 'off' : netIndex === item.index ? 'strong' : netIndex === null ? 'faint' : 'dim'}
+          here={item.index === here}
+          near={here >= 0 && Math.abs(item.index - here) <= 1}
+          raise={opened !== null && item.index > opened ? OPEN_GAP : 0}
+        />
+      ))}
+      {!ghost && parked.map(([key, set]) => <ParkedCars key={key} name={set.name} near={set.near} cars={set.cars} />)}
+      {!ghost && <Lifts raiseFrom={opened} />}
+      {opened === null && !ghost && <RampSigns />}
+      {!ghost && opened !== 3 && opened !== 4 && <FacadeLogo raise={opened !== null && opened < 3 ? OPEN_GAP : 0} />}
+      {ghost && <Network />}
+      {cctv && !ghost && !playing && <Cctv opened={opened} gap={OPEN_GAP} />}
+      {!ghost && <CrownSign raised={opened !== null && opened < 22} />}
+    </group>
+  )
+}
+
+/** A small lit board over the mouth of each ramp, saying which way it runs. */
+function RampSigns() {
+  const boards = useMemo(
+    () =>
+      Object.values(ENTRY_RAMPS).map((ramp) => {
+        const el = document.createElement('canvas')
+        el.width = 512
+        el.height = 128
+        const ctx = el.getContext('2d')
+        if (ctx) {
+          ctx.fillStyle = '#17191b'
+          ctx.fillRect(0, 0, 512, 128)
+          ctx.fillStyle = '#f6e3b8'
+          ctx.font = '700 72px Arial, sans-serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          ctx.fillText(ENTRY_FLOW.in === ramp.id ? 'IN' : 'OUT', 256, 68)
+        }
+        const map = new THREE.CanvasTexture(el)
+        map.colorSpace = THREE.SRGBColorSpace
+        return { id: ramp.id, map, x: entryRun(ramp.id, true)[0].x }
+      }),
+    [],
+  )
+  const y = STACK[STREET_INDEX].y + STACK[STREET_INDEX].h - 1.05
+  return (
+    <>
+      {boards.map(({ id, map, x }) => (
+        <mesh key={id} position={[x, y, FRONT_FACE + 0.3]} raycast={() => null}>
+          <planeGeometry args={[1.8, 0.45]} />
+          <meshBasicMaterial map={map} toneMapped={false} />
         </mesh>
       ))}
     </>
   )
 }
 
-function LevelModel({ item }: { item: StackItem }) {
-  const { floor, y, h } = item
-  const units = useProjectStore((state) => state.units)
-  const selectedFloorId = useProjectStore((state) => state.selectedFloorId)
-  const hoveredFloorId = useProjectStore((state) => state.hoveredFloorId)
-  const selectedUnitId = useProjectStore((state) => state.selectedUnitId)
-  const selectFloor = useProjectStore((state) => state.selectFloor)
-  const zoomToUnit = useProjectStore((state) => state.zoomToUnit)
-  const zoomToSpot = useProjectStore((state) => state.zoomToSpot)
-  const setHoveredFloor = useProjectStore((state) => state.setHoveredFloor)
-  const cameraGoal = useProjectStore((state) => state.cameraGoal)
-  const xray = useProjectStore((state) => state.xray)
-  const reveal = useProjectStore((state) => state.reveal)
-
-  const active = selectedFloorId === floor.id
-  const hovered = hoveredFloorId === floor.id
-  const xrayOn = xray !== 'off'
-  // The X-ray zone being spotlighted: everything for `on`, one department for
-  // `shop` / `residence` / `parking`, and only the stock floors during a reveal.
-  const xrayZone = xrayOn && (xray === 'on' || xray === floor.zone)
-  const xrayShown = xrayZone && (reveal ? reveal.floorIds.includes(floor.id) : true)
-  const xrayGhost = xrayOn && !xrayShown
-
-  // The reveal opens the levels that hold the stock in question and keeps the
-  // rest of the stack translucent, so the answer is readable at a glance.
-  const revealed = reveal ? reveal.floorIds.includes(floor.id) : false
-  const ghosted =
-    !xrayOn &&
-    ((selectedFloorId !== null && !active && cameraGoal !== 'front') ||
-      (reveal !== null && !revealed))
-  const baseFade = active ? 1 : ghosted ? (hovered ? 0.5 : 0.12) : hovered ? 0.94 : 1
-  const fade = revealed ? 1 : baseFade
-  const shell = 1
-
-  const bays = useMemo(() => layoutBays(floor, units), [floor, units])
-  const detailed = fade > 0.5
-  const hasBays = bays.length > 0
-  // In the solid tower a level is clickable once it is legible, or as a whole
-  // when it has no unit picks at all (parking, roof, a ghosted level). In X-ray
-  // every lit level is live, whatever its zone.
-  const showUnitPicks = xrayOn ? xrayShown && hasBays : detailed && hasBays
-  const wholeLevelPick = xrayOn ? xrayShown && !hasBays : !hasBays || !detailed
-  const clickable = xrayOn ? xrayShown : hasBays ? detailed : true
-
-  useEffect(() => {
-    if (hovered && clickable) {
-      document.body.style.cursor = 'pointer'
-      return () => {
-        document.body.style.cursor = ''
-      }
+function CrownSign({ raised }: { raised: boolean }) {
+  const texture = useMemo(() => {
+    const el = document.createElement('canvas')
+    el.width = 1024
+    el.height = 128
+    const ctx = el.getContext('2d')
+    if (ctx) {
+      ctx.fillStyle = '#f6e3b8'
+      ctx.font = '600 84px Georgia, serif'
+      ctx.textAlign = 'center'
+      ctx.textBaseline = 'middle'
+      ctx.letterSpacing = '14px'
+      ctx.fillText('SERENE HEIGHTS', 512, 68)
     }
-    return undefined
-  }, [hovered, clickable])
-
-  const hitHeight = floor.zone === 'roof' ? h + 0.9 : h
-  const hitCenterY = floor.zone === 'roof' ? hitHeight / 2 : h / 2
-
-  const value = useMemo(() => ({ fade, shell }), [fade, shell])
-
-  const openWholeLevel = (point?: THREE.Vector3) => {
-    if (xrayOn) {
-      zoomToSpot(floor.id, { x: point?.x ?? 0, y: point?.y ?? item.centerY, z: point?.z ?? 0 })
-    } else {
-      selectFloor(floor.id)
-    }
-  }
-
+    const t = new THREE.CanvasTexture(el)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = 8
+    return t
+  }, [])
+  const y = STACK[ROOF_INDEX].y + (raised ? OPEN_GAP : 0)
   return (
-    <FadeContext.Provider value={value}>
-      <group
-        position={[0, y, 0]}
-        onPointerOver={(event) => {
-          if (!clickable) return
-          event.stopPropagation()
-          setHoveredFloor(floor.id)
-        }}
-        onPointerOut={(event) => {
-          event.stopPropagation()
-          if (useProjectStore.getState().hoveredFloorId === floor.id) setHoveredFloor(null)
-        }}
-      >
-        {xrayShown && <XrayLevel item={item} bays={bays} active={active} hovered={hovered} />}
-        {xrayGhost && <XrayGhost item={item} />}
-
-        {!xrayOn && <FloorGeometry item={item} bays={bays} />}
-
-        {/* Per-unit pick targets: live on the legible floor and everywhere in
-            X-ray. Clicking a bay zooms the camera to that unit, from whichever
-            side the visitor is looking. */}
-        {showUnitPicks &&
-          bays.map((bay) => {
-            const chosen = selectedUnitId === bay.unit.id
-            return (
-              <mesh
-                key={`pick-${bay.unit.id}`}
-                position={[bay.x, hitCenterY, bay.z]}
-                onClick={(event) => {
-                  event.stopPropagation()
-                  zoomToUnit(bay.unit.id)
-                }}
-              >
-                <boxGeometry args={[bay.width + 0.12, h, bay.depth + 0.08]} />
-                <meshBasicMaterial
-                  transparent
-                  opacity={xrayOn ? 0 : chosen ? 0.16 : 0}
-                  depthWrite={false}
-                  colorWrite={!xrayOn}
-                  color={chosen ? '#f4c676' : '#ffffff'}
-                />
-                {!xrayOn && chosen && <Edges threshold={15} color="#f4c676" lineWidth={2} transparent opacity={0.95} />}
-              </mesh>
-            )
-          })}
-
-        {/* Whole-level pick target when no unit picks are live: parking decks,
-            the roof, and ghosted floors that should open on click. */}
-        {wholeLevelPick && (
-          <mesh
-            position={[0, hitCenterY, 0]}
-            onClick={(event) => {
-              event.stopPropagation()
-              openWholeLevel(event.point)
-            }}
-          >
-            <boxGeometry args={[TOWER_WIDTH + 1.2, hitHeight, TOWER_DEPTH + 1.6]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-          </mesh>
-        )}
-
-        {/* With unit picks live, the slab rim still opens the floor itself. */}
-        {showUnitPicks && (
-          <FloorRimPick
-            h={h}
-            onPick={(point) => {
-              if (xrayOn) zoomToSpot(floor.id, { x: point.x, y: point.y, z: point.z })
-              else selectFloor(floor.id)
-            }}
-          />
-        )}
-
-        {(active || hovered) && clickable && (
-          <mesh position={[0, hitCenterY, 0]}>
-            <boxGeometry args={[TOWER_WIDTH + 1.2, hitHeight, TOWER_DEPTH + 1.6]} />
-            <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-            <Edges
-              threshold={15}
-              color={xrayOn ? (active ? '#ffd27d' : '#d5ebf5') : active ? '#f4c676' : '#9ed5ef'}
-              lineWidth={active ? 2.2 : 1.3}
-              transparent
-              opacity={active ? 0.9 : 0.6}
-            />
-          </mesh>
-        )}
-
-        {active && !xrayOn && (
-          <Html
-            position={[0, hitCenterY + hitHeight / 2 - 0.2, HALF_D + 1.6]}
-            center
-            zIndexRange={[5, 0]}
-            style={{ pointerEvents: 'none' }}
-          >
-            <div className={`floor-tag${floor.zone === 'roof' ? ' floor-tag--roof' : ''}`}>
-              <span className="floor-tag__code">{floor.code}</span>
-              <span className="floor-tag__name">{floor.name}</span>
-              <span className="floor-tag__meta">
-                {STATUS_LABEL[floor.status]} · {ZONES[floor.zone].label}
-              </span>
-            </div>
-          </Html>
-        )}
-      </group>
-    </FadeContext.Provider>
-  )
-}
-
-export function Tower() {
-  return (
-    <group>
-      {STACK.map((item) => (
-        <LevelModel key={item.floor.id} item={item} />
-      ))}
-    </group>
+    <>
+      <mesh position={[0, y + 1.4, FRONT_FACE + 6 * FT + 0.04]} raycast={() => null}>
+        <planeGeometry args={[14, 1.75]} />
+        <meshBasicMaterial map={texture} transparent toneMapped={false} />
+      </mesh>
+    </>
   )
 }

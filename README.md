@@ -14,10 +14,11 @@ Every push to `main` rebuilds and republishes the site — all viewers get the n
 | Area | What it does |
 | --- | --- |
 | **3D explorer** | 24-level tower modelled to the sanctioned drawings (94′ × 256′ hall), hover/click floors and units, tap-to-zoom at the bay you click (from any orbit side), real Gulberg context (380 OSM footprints, Main Boulevard → Liberty → Kalma Chowk, 11 labelled landmark towers), animated traffic |
-| **X-ray line view** | True 3D black-and-white wire layout of all 24 levels: gold bays for available stock, masked grey for “on request”, per-floor “4 of 11 available” tags, orbit from any side and click to zoom in where you tap; blueprint backdrop in orbit, street kept while driving |
+| **X-ray** | Lifts the building open at one floor: that level turns see-through and furnished, gold bays are available, pale steel reserved, dim sold and neutral grey “on request”. Click another floor to open that one instead. Toggling never moves the camera |
 | **2D plan view** | Grayscale sanctioned sheets per level with clickable per-unit hotspots: area, dimensions and availability — the "shop square feet" view buyers ask for |
-| **3D massing illustration** | An axonometric of the whole object beside the sheet: the 94′ × 256′ hall, all 24 levels at drawn heights, the real boulevard cross-section and the ramp volume. Plain SVG, so it also renders (and prints) where WebGL is off; hovering names a level, clicking opens it |
-| **Street & car ramp** | The film's geography modelled to a single cross-section: Main Boulevard with a planted median, both service roads, the 46′ entrance and canopy, then a switchback ramp in the west strip that a car drives up one deck per lap (≈5 % grade) to the parking decks; while driving, the tower and the right-rail floor picker stay clickable so you can inspect every shop's plan, status and price from the car |
+| **3D massing illustration** | An axonometric beside the sheet: the 94′ × 256′ hall with its narrow side to the boulevard and all 24 levels. Plain SVG, so it also renders where WebGL is off; hovering names a level, clicking opens it |
+| **Signs and status inside** | Hanging signs for the lifts, ramp up and ramp down on every level, floor arrows and zebra crossings after the launch film, and an availability plate at each unit's door. **Continue drive** returns to the car from any floor. Suggested signage, demo availability |
+| **Drive, park, walk, ride** | Drive a detailed BMW saloon, with working headlights, along Main Boulevard, in between the two glazed corner shops and up the internal ramp to the parking decks (L09–L13). Get out anywhere, walk the shops and furnished apartments, use the stairs, and ride the lifts to any level. Look out of a window and change the hour from inside the room. Car models are CC BY 4.0, credited in `public/assets/cars/CREDITS.md` |
 | **TVC tour** | The developer's launch film as a third stage view: 48 baked stills, 8 chapters, a chaptered poster, keyboard stepping, fullscreen, and **3D behind** — the film as a translucent plate over the live tower, camera posed per shot |
 | **Unit detail** | Code, type, area, printed dimensions, floor, indicative price basis, enquiry CTA |
 | **Client vs Team** | Public “Status on request” for hidden units; five team roles (Sales, Floor, HOD, Director, CEO) with an HOD+ approval step before a hidden status goes public |
@@ -44,9 +45,9 @@ No backend, no API keys, no environment variables.
 
 1. **Explore 3D** — drag to orbit, scroll to zoom; click a floor on the tower or in the Levels rail, or click a shop bay to zoom straight to it from the side you are looking from. Hover for floor IDs.
 2. **Inspect a level** — the right rail shows the level, unit cards and a compact sanctioned-plan preview. Clicking a unit card or a 2D hotspot zooms the camera to that unit.
-3. **X-ray** — press **X-ray** to swap the solid tower for a black-and-white 3D line layout: gold bays are available, per-floor tags count `shops available` (and `on request` in Client view). Orbit to any side, then click a unit or floor to zoom in where you tap. Toggling X-ray never moves the camera.
+3. **X-ray** — select a floor and press **X-ray**: only that floor opens, with a tag on every unit and a count of what is available. Pick another floor to move the opening; click a unit for its details.
 4. **2D plan** — use the **3D tower / 2D plan** switch at the bottom; click hotspots to read each unit's area and dimensions on the drawing. On a wide screen the axonometric massing sits beside the sheet — click a level in it to open that floor.
-5. **Drive up** — turn on drive mode and follow the boulevard to the canopy, then the ramp at the west end: `E` climbs one deck, `Q` descends one. While in the car, the right rail lists the shop floors L01–L07 with live availability, and the tower stays clickable: pick a floor or tap a bay to read its plan, shops, status and price without the camera leaving the car. Leaving drive mode flies to whatever you selected.
+5. **Drive, then walk** — press **Drive the tower**. `W A S D` drives, `E` drives you up a deck, `Q` down one, `F` gets out. On foot, `E` calls the lift; walk in and pick a floor. **Walk** (or **Walk into …** on a unit) starts you on foot. `Esc` leaves.
 6. **TVC tour** — the same switch has **TVC tour**: play the launch film shot by shot, jump by chapter, press `3` on a WebGL device to see the tower live behind the frame.
 7. **Team mode** — **Team** (top right) → PIN **`2468`**. Edit a status, hide a unit, then switch to **Client** to see “Status on request”.
 8. **Publishing approval** — as Sales, publishing a hidden unit raises a pending request; HOD/Director/CEO approve it.
@@ -70,8 +71,19 @@ Full detail: [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md).
 
 ## Official vs provisional data
 
-- **From the sanctioned drawing set** (`public/assets/docs/SH-Lahore-Floor-Plan.pdf`, 15 sheets): 24 levels — L01–L07 shops (78 units), L08–L17 parking decks (10), L18–L23 residences (68), L24 roof (helipad, generators, tanks). Unit codes, areas and dimensions come from the drawings.
-- **Level 01** is the only level marked handed over; all other status is provisional.
+- **From the sanctioned drawing set** (`public/assets/docs/SH-Lahore-Floor-Plan.pdf`, 15 sheets): 24 levels — L01–L07 shops, L08 open hall, L09–L13 parking decks, L14–L17 open halls, L18–L23 residences, L24 roof. 78 shops and 68 residences. Unit codes, areas and dimensions come from the drawings.
+- **Assumed, not on the drawings**: storey heights, which corner shops are joined over two floors (57+88 and 36+67 are a labelled sample), and all furniture, shopfits and planting.
+- **Level 01 (LG)** has its grey structure complete and the ground-floor slab is next (owner, December 2026). No level is handed over; all other status is provisional.
+- **Clean view:** the button or H hides every panel; a floor click opens that floor first, a second click shows its details.
+- **Leaving the car** inside the building puts you on foot beside it.
+- **Show me round:** a self-running tour in nine stops, with pause, back, next and full screen. Moving by hand pauses it.
+- **Television:** every sample home has one. T or a click plays a 34-second cut of the launch film (`public/assets/tv/highlight.mp4`), full screen if wanted.
+- **People:** walkers on the pavements and floors, and a guard at a suggested booth beside the way in. Microsoft Rocketbox models, MIT, credited in `public/assets/people/CREDITS.md`. A button turns walkers off.
+- **Camera planner:** for the ground outside or any floor, shows what each camera sees, the blind spots, better positions, and how lens, picture size and video format change the view, cable load and storage.
+- **CCTV & network:** see-through tower with every cable in its service colour, moving data, a control room, a ten-step tour and a preview through each camera. Suggested layout, no live feed. The owner's finished office project opens from the same panel as a sample.
+- **Liberty side:** service road and both U-turns between Liberty Roundabout and the plot.
+- **Day and night:** the toolbar switches the scene, and its clock sets any hour with the real sunrise and sunset for the plot.
+- **Surroundings:** road layout is from OpenStreetMap; the corner mall, buildings opposite and CBD towers are estimated forms, labelled as such.
 - **Prices are indicative benchmarks only.** No developer price exists for any drawn unit; the UI marks everything “demo” / “on request” / “indicative”.
 - **June 2026 catalogue programme** (21 levels: LG+6, parking, offices, hotel, penthouses) is kept and shown beside the drawings (`CATALOGUE_PROGRAMME`) rather than silently reconciled — the storey count, areas and use mix are still to be confirmed in writing.
 - **Gulberg context** is baked from OpenStreetMap: © OpenStreetMap contributors, [ODbL 1.0](https://opendatacommons.org/licenses/odbl/); heights are indicative.
@@ -89,6 +101,8 @@ Full detail: [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md).
 
 | Doc | Covers |
 | --- | --- |
+| [docs/WHAT-WE-NEED.md](docs/WHAT-WE-NEED.md) | Checklist of data, drawings, permissions and accounts still to come |
+| [docs/BUSINESS-GUIDE.md](docs/BUSINESS-GUIDE.md) | What each part does for the business, questions for the client, where AI fits |
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | GitHub Pages deploy, hosting elsewhere, what lives where |
 | [docs/ROLES-AND-VISIBILITY.md](docs/ROLES-AND-VISIBILITY.md) | Roles, capabilities, public vs internal fields, approval flow |
 | [docs/ADMIN-CONTROL.md](docs/ADMIN-CONTROL.md) | Admin panel, feature switches, overrides vs permanent config |
@@ -117,10 +131,12 @@ src/data/crm.ts             Connectors, seed leads
 src/three/Scene.tsx         Canvas, camera rig, site context
 src/three/Tower.tsx         True-scale tower geometry per level/unit
 src/three/GulbergContext.tsx Real-city massing, roads, labels
-src/three/Ramp.tsx          Switchback ramp ribbon, parapets, portal
-src/lib/street.ts           Boulevard cross-section shared by scene, ramp and illustration
-src/lib/rampLayout.ts       Ramp arithmetic and loop (no three.js)
-src/lib/ramp.ts             The driven ramp curve
+src/three/Player.tsx        Drive/walk camera, keys and HUD feed
+src/lib/street.ts           Boulevard cross-section, plot and street furniture
+src/lib/towerLayout.ts      Plate arithmetic: levels, units, voids, ramp, stairs, lifts
+src/lib/levelParts.ts       Every solid part of a level (drawn and collided from one list)
+src/lib/interiors.ts        Illustrative shop and apartment furniture
+src/lib/playSim.ts          Car, walker, autopilot and lifts (no three.js)
 src/components/MassingIllustration.tsx Axonometric massing (SVG)
 src/components/TvcTour.tsx  TVC tour overlay (poster, chapters, 3D-behind plate)
 src/components/             Header, rails, PlanViewer, Inventory, CRM, Admin, Nexora, pages

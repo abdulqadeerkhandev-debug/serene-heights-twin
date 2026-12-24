@@ -4,7 +4,7 @@
  * Camera streams themselves are configured per tenant in `public/tenant.json`
  * (`cameras`). Until a live stream URL is supplied, each camera renders a
  * clearly-labelled demo feed. Progress entries are demo placeholders unless a
- * note says otherwise — Level 01 is the only level confirmed complete.
+ * note says otherwise — only the Level 01 (LG) grey structure is confirmed complete.
  */
 
 export type SiteStage = 'structure' | 'envelope' | 'mep' | 'finishing' | 'handover'
@@ -74,11 +74,11 @@ export function initialSiteUpdates(now = Date.now()): SiteUpdate[] {
     },
     {
       id: 'site-seed-3',
-      floorId: 'l01',
-      floorLabel: 'L01',
+      floorId: 'l02',
+      floorLabel: 'L02',
       stage: 'structure',
-      percent: 62,
-      note: 'Boulevard shopfronts and the entrance canopy zone in progress. Demo placeholder — awaiting the next site report.',
+      percent: 20,
+      note: 'Ground-floor slab is next, as told by the owner. The percentage is a demo placeholder.',
       cameraId: 'cam-boulevard',
       publicVisible: true,
       at: now - 1 * DAY - 3 * HOUR,
@@ -100,9 +100,9 @@ export function initialSiteUpdates(now = Date.now()): SiteUpdate[] {
       id: 'site-seed-1',
       floorId: 'l01',
       floorLabel: 'L01',
-      stage: 'handover',
+      stage: 'structure',
       percent: 100,
-      note: 'Level 01 handed over — confirmed by the client. Fit-out and the final handover document are still awaited from the developer.',
+      note: 'Lower-ground grey structure complete, confirmed by the owner. Finishes, fit-out and handover are still to come.',
       cameraId: 'cam-podium',
       publicVisible: true,
       at: now - 4 * DAY,
@@ -114,8 +114,8 @@ export function initialSiteUpdates(now = Date.now()): SiteUpdate[] {
 /** Latest progress per floor (derived from seeds; updated as the team logs new entries). */
 export function initialFloorProgress(now = Date.now()): Record<string, FloorProgress> {
   return {
-    l01: { percent: 100, stage: 'handover', updatedAt: now - 4 * DAY },
-    l02: { percent: 62, stage: 'structure', updatedAt: now - 1 * DAY },
+    l01: { percent: 100, stage: 'structure', updatedAt: now - 4 * DAY },
+    l02: { percent: 20, stage: 'structure', updatedAt: now - 1 * DAY },
     l07: { percent: 54, stage: 'structure', updatedAt: now - 3 * DAY },
     l09: { percent: 78, stage: 'structure', updatedAt: now - 2 * DAY },
     l14: { percent: 42, stage: 'structure', updatedAt: now - 2 * DAY },

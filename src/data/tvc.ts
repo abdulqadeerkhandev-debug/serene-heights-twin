@@ -254,7 +254,7 @@ export const TVC_SHOTS: TvcShot[] = [
     label: '“With easy parking access to commercial outlets”',
     note: 'Lift lobby opening onto the retail parking deck.',
     chapter: 'retail',
-    camera: { floorId: 'l08' },
+    camera: { floorId: 'l09' },
     frame: 'frame-17.jpg',
   },
   {

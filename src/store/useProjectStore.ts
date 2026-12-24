@@ -29,13 +29,14 @@ import {
   type SiteUpdateInput,
 } from '../data/site'
 import { emitNexoraEvent } from '../lib/nexora'
-import { HALF_D, HALF_W, stackItemFor, unitWorldCenter } from '../lib/towerLayout'
+import { FRONT_FACE, HALF_W, REAR_FACE, STACK, STREET_INDEX, stackItemFor, unitWorldCenter } from '../lib/towerLayout'
+import { getDriveHud, playRequest, sendDriveCommand } from '../lib/drive'
 import { getTenant } from '../lib/tenant'
 
 export const DEMO_TEAM_PIN = '2468'
 
 export type { TeamRole } from '../data/roles'
-export type CameraGoal = 'overview' | 'front' | 'floor' | 'unit' | 'spot' | 'drive'
+export type CameraGoal = 'overview' | 'front' | 'floor' | 'unit' | 'spot' | 'drive' | 'cctv' | 'network'
 export type StageView = '3d' | '2d' | 'tour'
 export type CrmTab = 'pipeline' | 'activity' | 'site' | 'connections' | 'executive'
 
@@ -43,7 +44,8 @@ export type CrmTab = 'pipeline' | 'activity' | 'site' | 'connections' | 'executi
  * X-ray looks through the tower to the unit stack, and the reveal isolates the
  * stock a buyer (or Nexora) asked about: "which shops are left on which floor".
  */
-export type XrayMode = 'off' | 'on' | 'shop' | 'residence' | 'parking'
+/** 'floor' is a floor opened by clicking it; it shuts again when it is closed. */
+export type XrayMode = 'off' | 'on' | 'floor' | 'shop' | 'residence' | 'parking'
 
 /** A tour cutaway: sweep the frontage while the selected level is opened. */
 export interface RevealState {
@@ -105,14 +107,14 @@ interface ProjectState {
    * zoom-to-spot ('spot') camera goals. The view direction is kept from the
    * camera's current position, so a tap from the side zooms in from that side.
    */
-  cameraFocus: { x: number; y: number; z: number; distance: number } | null
-  /** X-ray: 3D line drawing of the plates with the available units lit. */
+  cameraFocus: { x: number; y: number; z: number; distance: number; from?: [number, number, number] } | null
+  /** X-ray: opens the selected floor and shows its units and their status. */
   xray: XrayMode
   reveal: RevealState | null
   availabilityOpen: boolean
   /** Availability board visible (or minimised to the HUD chip). */
   revealOpen: boolean
-  /** Vehicle walkthrough: keyboard-driven car that drives up the ramp to a parking deck. */
+  /** Driving or walking: the visitor moves through the building themselves. */
   driveMode: boolean
   /** Floor the car is currently parked on (null while on the boulevard). */
   driveLevelId: string | null
@@ -136,7 +138,26 @@ interface ProjectState {
   closeAvailability: () => void
   setRevealOpen: (open: boolean) => void
   startDrive: () => void
+  /** Start on foot: on the forecourt, by the lifts on a level, or inside a unit. */
+  startWalk: (floorId?: string | null, unitId?: string | null) => void
   stopDrive: () => void
+  /** Where the car waits after the visitor left the drive: a floor id or 'road'. */
+  pausedDrive: string | null
+  /** Back into the car where it was left, from any floor or from outside. */
+  continueDrive: () => void
+  /** Status plates by the doors while driving or walking. */
+  doorStock: boolean
+  setDoorStock: (on: boolean) => void
+  /** Exit: out of the car if it is inside the building, otherwise end the visit. */
+  leaveDrive: () => void
+  /** Only the building on screen: no header, rails or toolbar. */
+  pureView: boolean
+  /** The rails either side. A click on the building puts them away. */
+  panelsOpen: boolean
+  setPureView: (on: boolean) => void
+  setPanelsOpen: (open: boolean) => void
+  /** A click on the building: open that floor and show it without the cards. */
+  viewFloor: (floorId: string) => void
   setDriveLevel: (floorId: string | null) => void
   setDriveError: (message: string | null) => void
   openPin: () => void
@@ -233,6 +254,26 @@ function nextLeadRef(leads: Lead[]): string {
   return `SH-${max + 1}`
 }
 
+function enterPlay(): void {
+  const state = useProjectStore.getState()
+  const again = state.driveMode
+  useProjectStore.setState({
+    driveMode: true,
+    driveLevelId: again ? getDriveHud().levelId : null,
+    driveError: null,
+    stageView: '3d',
+    xray: 'off',
+    reveal: null,
+    availabilityOpen: false,
+    selectedFloorId: null,
+    selectedUnitId: null,
+    cameraGoal: 'drive',
+    cameraFocus: null,
+    cameraNonce: state.cameraNonce + 1,
+  })
+  if (again) sendDriveCommand('restart')
+}
+
 export const useProjectStore = create<ProjectState>()(
   persist(
     (set, get) => ({
@@ -265,6 +306,8 @@ export const useProjectStore = create<ProjectState>()(
       reveal: null,
       availabilityOpen: false,
       revealOpen: false,
+      pureView: false,
+      panelsOpen: true,
       driveMode: false,
       driveLevelId: null,
       driveError: null,
@@ -273,16 +316,37 @@ export const useProjectStore = create<ProjectState>()(
         set({
           selectedFloorId: floorId,
           selectedUnitId: null,
+          xray: get().xray === 'off' && get().stageView === '3d' ? 'floor' : get().xray,
           cameraGoal: 'floor',
+          hoveredFloorId: null,
           cameraFocus: null,
           cameraNonce: get().cameraNonce + 1,
         }),
 
+      setPureView: (on) => set({ pureView: on, panelsOpen: !on }),
+      setPanelsOpen: (open) => set({ panelsOpen: open }),
+
+      viewFloor: (floorId) =>
+        set((state) => ({
+          selectedFloorId: floorId,
+          selectedUnitId: null,
+          hoveredFloorId: null,
+          panelsOpen: false,
+          // Remember that the click opened the floor, so closing it shuts it again.
+          xray: state.xray === 'off' ? 'floor' : state.xray,
+          cameraGoal: 'floor',
+          cameraFocus: null,
+          cameraNonce: state.cameraNonce + 1,
+        })),
+
       clearFloor: () => {
         const state = get()
-        // In X-ray the visitor is orbiting a line drawing; closing a floor card
-        // must not pull the camera back to the overview pose. With the nonce
-        // unchanged the rig sees the same goal and leaves the camera alone.
+        if (state.xray === 'floor') {
+          set({ xray: 'off', selectedFloorId: null, selectedUnitId: null, panelsOpen: !state.pureView, cameraGoal: 'overview', cameraFocus: null, cameraNonce: state.cameraNonce + 1 })
+          return
+        }
+        // In X-ray, closing the floor card closes the floor but leaves the camera
+        // where the visitor put it, ready to pick the next one.
         if (state.xray !== 'off') {
           set({ selectedFloorId: null, selectedUnitId: null, reveal: null })
           return
@@ -318,6 +382,7 @@ export const useProjectStore = create<ProjectState>()(
         set({
           selectedFloorId: target.floorId,
           selectedUnitId: unitId,
+          panelsOpen: true,
           cameraGoal: 'unit',
           cameraFocus: { x: target.x, y: target.y, z: target.z, distance },
           cameraNonce: state.cameraNonce + 1,
@@ -337,7 +402,7 @@ export const useProjectStore = create<ProjectState>()(
           cameraFocus: {
             x: Math.max(-HALF_W, Math.min(HALF_W, point.x)),
             y: Math.max(item.y, Math.min(item.y + item.h, point.y)),
-            z: Math.max(-HALF_D, Math.min(HALF_D, point.z)),
+            z: Math.max(REAR_FACE, Math.min(FRONT_FACE, point.z)),
             distance,
           },
           cameraNonce: state.cameraNonce + 1,
@@ -355,6 +420,7 @@ export const useProjectStore = create<ProjectState>()(
 
       resetView: () =>
         set({
+          panelsOpen: !get().pureView,
           selectedFloorId: null,
           selectedUnitId: null,
           cameraGoal: 'overview',
@@ -370,11 +436,13 @@ export const useProjectStore = create<ProjectState>()(
           reveal: mode === 'off' ? null : state.reveal,
         })),
 
+      // The camera stays where the visitor put it, both ways.
       cycleXray: () =>
-        set((state) => ({
-          xray: state.xray === 'off' ? 'on' : 'off',
-          reveal: null,
-        })),
+        set((state) =>
+          state.xray !== 'off'
+            ? { xray: 'off', reveal: null }
+            : { xray: 'on', reveal: null, selectedFloorId: state.selectedFloorId ?? STACK[STREET_INDEX].floor.id },
+        ),
 
       revealAvailability: ({ zone, label, availableOnly = true, floorIds }) => {
         const state = get()
@@ -397,7 +465,7 @@ export const useProjectStore = create<ProjectState>()(
           return
         }
         const first = focus[0]
-        const zoneLabel = zone === 'shop' ? 'shops' : zone === 'residence' ? 'residences' : zone === 'parking' ? 'parking decks' : 'roof'
+        const zoneLabel = zone === 'shop' ? 'shops' : zone === 'residence' ? 'residences' : zone === 'parking' ? 'parking decks' : zone === 'hall' ? 'open halls' : 'roof'
         const resolvedLabel =
           label ??
           (availableOnly ? `Available ${zoneLabel} · ${focus.length} level${focus.length > 1 ? 's' : ''}` : `All ${zoneLabel} · ${focus.length} levels`)
@@ -441,6 +509,10 @@ export const useProjectStore = create<ProjectState>()(
             at: Date.now(),
           },
           xray: state.xray === 'off' ? 'shop' : state.xray,
+          selectedFloorId: state.selectedFloorId ?? STACK[STREET_INDEX].floor.id,
+          cameraGoal: 'floor',
+          cameraFocus: null,
+          cameraNonce: state.cameraNonce + 1,
         })),
 
       closeAvailability: () =>
@@ -457,27 +529,41 @@ export const useProjectStore = create<ProjectState>()(
       setRevealOpen: (open) => set({ revealOpen: open }),
 
       startDrive: () => {
-        const state = get()
-        set({
-          driveMode: true,
-          driveLevelId: null,
-          driveError: null,
-          stageView: '3d',
-          xray: 'off',
-          reveal: null,
-          availabilityOpen: false,
-          selectedFloorId: null,
-          selectedUnitId: null,
-          cameraGoal: 'drive',
-          cameraFocus: null,
-          cameraNonce: state.cameraNonce + 1,
-        })
+        playRequest.mode = 'drive'
+        playRequest.unitId = null
+        playRequest.levelIndex = null
+        enterPlay()
         emitNexoraEvent('drive.started', {})
+      },
+
+      startWalk: (floorId = null, unitId = null) => {
+        playRequest.mode = 'walk'
+        playRequest.unitId = unitId
+        playRequest.levelIndex = stackItemFor(floorId)?.index ?? null
+        enterPlay()
+        emitNexoraEvent('drive.started', { mode: 'walk' })
+      },
+
+      pausedDrive: null,
+      doorStock: true,
+      setDoorStock: (on) => set({ doorStock: on }),
+
+      continueDrive: () => {
+        if (get().driveMode) {
+          sendDriveCommand('resume')
+          return
+        }
+        playRequest.mode = 'resume'
+        playRequest.unitId = null
+        playRequest.levelIndex = null
+        enterPlay()
+        emitNexoraEvent('drive.started', { mode: 'resume' })
       },
 
       stopDrive: () => {
         const state = get()
         if (!state.driveMode) return
+        const { carAt } = getDriveHud()
         // If the driver inspected a floor or shop from the car, leave the
         // camera goal on that selection: the orbit camera then glides straight
         // to what they were reading. Otherwise it returns to the overview.
@@ -486,6 +572,7 @@ export const useProjectStore = create<ProjectState>()(
           (state.cameraGoal === 'unit' || state.cameraGoal === 'spot' || state.cameraGoal === 'floor')
         set({
           driveMode: false,
+          pausedDrive: carAt,
           driveLevelId: null,
           driveError: null,
           cameraGoal: inspecting ? state.cameraGoal : 'overview',
@@ -493,6 +580,10 @@ export const useProjectStore = create<ProjectState>()(
           cameraNonce: state.cameraNonce + 1,
         })
         emitNexoraEvent('drive.stopped', {})
+      },
+
+      leaveDrive: () => {
+        if (!sendDriveCommand('exit')) get().stopDrive()
       },
 
       setDriveLevel: (floorId) => set({ driveLevelId: floorId }),
@@ -1141,7 +1232,7 @@ export const useProjectStore = create<ProjectState>()(
     }),
     {
       name: 'serene-heights-demo-v1',
-      version: 6,
+      version: 7,
       partialize: (state): PersistedState => ({
         units: state.units,
         leads: state.leads,
@@ -1170,6 +1261,19 @@ export const useProjectStore = create<ProjectState>()(
         // v6 re-seeded the progress grid, whose floor ids still used the old
         // model (lg/gf/f6…). Sessions older than v6 re-seed both.
         const sane = version >= 6
+        // v7 corrected Level 01 from "handed over" to "grey structure complete".
+        // Only the seeded entries change; whatever the team logged is kept.
+        const seeds = new Map(initialSiteUpdates().map((u) => [u.id, u]))
+        if (sane && version < 7) {
+          saved.siteUpdates = saved.siteUpdates?.map((u) => {
+            const seed = seeds.get(u.id)
+            return seed ? { ...seed, at: u.at } : u
+          })
+          const old = saved.floorProgress
+          const fresh7 = initialFloorProgress()
+          if (old?.l01?.stage === 'handover') saved.floorProgress = { ...old, l01: fresh7.l01 }
+          if (old?.l02?.percent === 62) saved.floorProgress = { ...saved.floorProgress, l02: fresh7.l02 }
+        }
         const base = {
           units: mergedUnits,
           leads: sane && saved.leads ? saved.leads : initialLeads(),

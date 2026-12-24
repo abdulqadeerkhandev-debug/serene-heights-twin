@@ -40,10 +40,12 @@ export function PlanViewer({ floorId, compact = false, onClose }: PlanViewerProp
   )
 
   const totals = useMemo(() => {
-    const available = floorUnits.filter((unit) => unit.status === 'available').length
+    // Hidden units are never counted in the public view, only named as on request.
+    const available = floorUnits.filter((unit) => (teamMode || unit.publicVisible) && unit.status === 'available').length
+    const hidden = teamMode ? 0 : floorUnits.filter((unit) => !unit.publicVisible).length
     const area = floorUnits.reduce((sum, unit) => sum + unit.areaSqft, 0)
-    return { available, area, count: floorUnits.length }
-  }, [floorUnits])
+    return { available, hidden, area, count: floorUnits.length }
+  }, [floorUnits, teamMode])
 
   const index = FLOORS.findIndex((item) => item.id === floor.id)
 
@@ -165,7 +167,7 @@ export function PlanViewer({ floorId, compact = false, onClose }: PlanViewerProp
         </span>
         <span className="plan-viewer__avail">
           <span className="status-dot" style={{ background: STATUS_META.available.color }} />
-          {totals.available} available · status on request
+          {totals.available} available{totals.hidden > 0 ? ` · ${totals.hidden} on request` : ''}
         </span>
         {!compact && (
           <button type="button" className="plan-enquire" onClick={() => openLead({ floorId: floor.id })}>
@@ -216,6 +218,7 @@ function PlanHotspot({
         <span className="plan-hotspot__label">
           <strong>{unit.code}</strong>
           <em>{unit.areaSqft.toLocaleString('en-US')} sf</em>
+          <em className="plan-hotspot__status" style={{ color: meta.color }}>{meta.label}</em>
           {active && <small>{formatPkr(unit.pricePkr)} · indicative</small>}
         </span>
       )}

@@ -1,7 +1,7 @@
 import type { Floor, FloorStatus, Unit } from '../data/project'
 
 export const FLOOR_STATUS_LABEL: Record<FloorStatus, string> = {
-  completed: 'Completed',
+  completed: 'Grey structure complete',
   construction: 'Under construction',
   planned: 'Planned',
 }
@@ -46,7 +46,7 @@ export function floorUnitSummary(
 ): string {
   const summary = summarizeFloor(floor, units, teamMode)
   if (summary.total === 0) {
-    return floor.status === 'completed' ? 'Completed' : 'Inventory pending'
+    return floor.status === 'completed' ? 'Grey structure complete' : 'Inventory pending'
   }
   if (!teamMode) {
     return `${summary.available} available${summary.hidden > 0 ? ` · ${summary.hidden} on request` : ''}`
@@ -60,7 +60,10 @@ export function floorFacilityNote(floor: Floor): string {
     return 'Helipad, generators, water tanks and roof plant. No saleable units.'
   }
   if (floor.zone === 'parking') {
-    return 'Parking deck with ramp loop and three lifts. Allocation on request.'
+    return 'Parking deck with a two-lane ramp and three lifts. Allocation on request.'
+  }
+  if (floor.zone === 'hall') {
+    return 'Open hall of 19,780 sq ft with no units drawn. Use to be confirmed by the developer.'
   }
   if (floor.zone === 'residence') {
     return floor.unitIds.length > 0
@@ -69,7 +72,7 @@ export function floorFacilityNote(floor: Floor): string {
   }
   if (floor.zone === 'shop') {
     return floor.status === 'completed'
-      ? 'Completed shop level — the only level handed over so far.'
+      ? 'Lower-ground shops. The grey structure is complete; finishes are still to come.'
       : 'Shop and showroom level from the sanctioned plan.'
   }
   return 'Inventory pending from the developer.'

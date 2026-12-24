@@ -90,9 +90,9 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
           <p>{PROJECT.summary}</p>
           <div className="hero-tags">
             <span>Sanctioned drawings · 24 levels</span>
-            <span>78 shops · 10 parking decks · 68 residences</span>
+            <span>78 shops · 5 parking decks · 68 residences</span>
             <span>LDA approved · EPA SOPs</span>
-            <span>Level 01 handed over</span>
+            <span>LG grey structure complete</span>
           </div>
         </div>
       </section>
@@ -174,7 +174,7 @@ function ProjectPage({ onExplore }: { onExplore: () => void }) {
                 <Check size={15} /> Loaded from official &amp; partner sources
               </h3>
               <ul>
-                <li>Sanctioned drawing set (15 sheets, levels 01–24): 78 shops and showrooms on levels 01–07, ten 19,780 sq ft parking decks on levels 08–17, 68 residences on levels 18–23, roof plant and helipad on level 24</li>
+                <li>Sanctioned drawing set (15 sheets, levels 01–24): 78 shops and showrooms on levels 01–07, five 19,780 sq ft parking decks on levels 09–13, open halls on levels 08 and 14–17, 68 residences on levels 18–23, roof plant and helipad on level 24</li>
                 <li>Unit codes, areas and dimensions transcribed from the sheets — e.g. 1801 at 43′ × 58′-10″, 2001–2006 at 2,251–3,737.5 sq ft</li>
                 <li>June 2026 catalogue configuration kept alongside: LG+6 commercial, 5 parking, 5 office, 2 hotel, 2 duplex penthouses (21 levels)</li>
                 <li>Services &amp; amenities: EV charging, destination-control lifts, business centre, conference halls, gym, rooftop helipad, in-house management</li>

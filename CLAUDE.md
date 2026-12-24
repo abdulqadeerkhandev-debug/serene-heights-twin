@@ -23,14 +23,14 @@ npm install
 npm run dev      # http://localhost:5173
 npm run build    # tsc -b && vite build (dist/)
 npm run preview  # serves dist/ at http://localhost:4173
-npm run lint     # oxlint (14 pre-existing warnings, 0 errors)
+npm run lint     # oxlint (about 25 warnings, 0 errors)
 npx tsc --noEmit -p tsconfig.app.json
 ```
 
 ## 3. Ground rules (do not break)
 
 - **No new npm dependencies. No backend / API keys.** Everything is static + browser-side.
-- **Do not touch `nexora/` or `work/`** (sibling folders of the app).
+- **Do not touch `work/`** (sibling folder). `nexora/` is a separate project the owner opened for work on 2026-12-24; it has its own README.
 - Keep the gold/dark visual language (`src/App.css`, Manrope + Cormorant Garamond).
 - Asset URLs go through `asset()` (`src/lib/assets.ts`) so the base path `./` keeps GitHub Pages working.
 - Docs live as markdown in `docs/`; update the relevant doc + `README.md` when behaviour changes.
@@ -40,7 +40,8 @@ npx tsc --noEmit -p tsconfig.app.json
   24-level drawings; both are disclosed side by side, never silently reconciled.
 - **Public (Client) view must never leak hidden units' status** — hidden units read "Status on request"
   and count as "on request" in availability. Team views need PIN `2468` (demo-grade auth only).
-- **Level 01 is the only completed / handed-over level.** Other levels are under construction/planned.
+- **Level 01 (LG): grey structure complete; G slab is next (owner, 2026-12-24).** Nothing is handed over. In code its
+  status id is still `completed`, shown as "Grey structure complete". Upper-floor progress figures are demo.
 - **LG is never silently added** — the sanctioned drawing set starts at Level 01; the 21-level
   catalogue's LG appears only as disclosed comparison.
 - Do not claim anything as official that is illustrative dressing.
@@ -54,7 +55,10 @@ src/
   components/
     Header.tsx, ExplorerPanels.tsx (toolbar, FloorPicker, UnitDetail, drive rail)
     PlanViewer.tsx (2D sanctioned plan + hotspots), MassingIllustration.tsx (SVG axonometric)
+    CameraPlanner.tsx, PlayPads.tsx  # camera planner; see-through stick and buttons
+    GuidedTour.tsx, TvFull.tsx  # tour bar; TV film over the whole screen
     TvcTour.tsx, MediaGallery.tsx, HoverCard.tsx, PinModal.tsx, LeadModal.tsx
+    ViewControls.tsx # clean view (H), floor bar, security-camera card
     DriveHud.tsx, InventoryModal.tsx, AvailabilityBoard.tsx, NexoraModal.tsx
     AdminModal.tsx, CrmModal.tsx, SiteTab.tsx, ContentPages.tsx
   data/
@@ -65,90 +69,105 @@ src/
   lib/
     towerLayout.ts   # three.js-free plate arithmetic (see §5)
     street.ts        # shared street cross-section + forecourt furniture (single source of truth)
-    rampLayout.ts    # ramp lanes / lap / grade arithmetic (three-free)
-    ramp.ts          # Catmull-Rom ramp drive curve
-    driveGround.ts   # drivable ground union + solid furniture + clampGround()
-    drive.ts         # HUD copy/helpers for drive
+    levelParts.ts    # every part of a level: drawn and collided from one list
+    interiors.ts     # illustrative shop and apartment furniture
+    entrance.ts      # front ramps, steps, wells, ENTRY_FLOW (in/out direction)
+    ground.ts, playSim.ts, lifts.ts   # surfaces, car/walker/autopilot, lifts (three-free)
+    liberty.ts       # bend from Liberty Roundabout, service-road split, two U-turns
+    crowd.ts, tv.ts, tvSet.ts, tour.ts  # people near the visitor, the TV in homes, the self-running tour
+    cctv.ts          # illustrative security cameras, cable runs, view state
+    wayfinding.ts    # signs, floor arrows, door plates and floor tags for every level
+    cameraPlan.ts    # what cameras see: lens maths, blind spots, best positions (common areas only)
+    settings.ts, sound.ts, roomLights.ts  # drive settings, generated sound, lamps near a walker
+    network.ts       # cables, devices, rack list and tour steps for the network views
+    landmarks.ts     # corner mall, Centre Point, red offices, CBD towers/sign, underpass path + drivable depth
+    daylight.ts      # Lahore sun position in scene axes, sunrise/sunset, time-of-day store
+    shopNames.ts     # shop-front names (only those on the developer's renders)
+    cityFill.ts      # unnamed low-rise filler around the OSM buildings
+    drive.ts         # HUD state and helpers for drive/walk
     availability.ts  # floorAvailability / counts (masking-aware)
     units.ts, time.ts, tenant.ts, media.ts, assets.ts, nexora.ts
     retail.ts        # UNTRACKED WIP for premium shop showcase (see §7)
   store/useProjectStore.ts   # Zustand store: selection, camera goals, xray, reveal, drive, roles, CRM, persist
   three/
     Scene.tsx        # Canvas, CameraRig, SceneContent, SkyDome, ProceduralEnvironment, SiteContext
-    Tower.tsx        # 24 level plates: ShopPlate, ParkingDeck, ResidencePlate, RoofPlate, Crown,
-                     #   picking, FadeContext / Std / Basic / ghostTint
-    Xray.tsx         # XrayLevel / XrayGhost wire layout + Html floor tags
-    facade.ts        # procedural canvas textures (stone, bronze, retail glazing, slots, louvre, signage)
-    Vehicle.tsx      # drive physics + CarBody + camera ownership while driving
-    Ramp.tsx         # swept switchback ramp geometry
+    Tower.tsx        # merged level geometry, picking, level tag
+    Xray.tsx         # OpenFloor: the one opened level with unit tags
+    Daylight.tsx, dayNight.ts  # sky, sun, moon, reflections, lamps; onNight() for anything that lights up
+    Liberty.tsx, Cctv.tsx, Network.tsx  # drawing for liberty.ts, cctv.ts and network.ts
+    District.tsx     # landmarks and the CBD underpass
+    Signs.tsx        # facade logo and shop names
+    cars.tsx         # loads public/assets/cars/*.car; parked, traffic and the visitor's car
+    kit.ts, Merged.tsx  # materials and the merged-geometry builder
+    Furniture.tsx, Barriers.tsx  # scanned furniture (rooms.glb), suggested ramp barriers
+    People.tsx, Tv.tsx  # Rocketbox people and guard (public/assets/people); the TV picture
+    Player.tsx       # drive/walk camera, keys, HUD feed (window.__play in dev)
+    Site.tsx            # plot, street, planting
     Traffic.tsx, GulbergContext.tsx, GpuFallback.tsx
 public/
   assets/home/hero-{front,perspective,brand,close,prime}.jpg   # developer renders
   assets/tvc/frames/frame-01..48.jpg, assets/plans/level-XX.png, tenant.json
-docs/  ADMIN-CONTROL, COMPETITIVE-PITCH-ANALYSIS, CRM-INTEGRATION-ANALYSIS, DEPLOYMENT,
+docs/  WHAT-WE-NEED (open requests), BUSINESS-GUIDE, ADMIN-CONTROL, COMPETITIVE-PITCH-ANALYSIS, CRM-INTEGRATION-ANALYSIS, DEPLOYMENT,
        GULBERG-CONTEXT, NEXORA-INTEGRATION, PLUG-AND-PLAY, RAMP-AND-MASSING, ROLES-AND-VISIBILITY, TVC-TOUR
 ```
 
 ## 5. Key numbers & conventions (metres; site frame: x along boulevard, z into plot, y up)
 
-- **Tower plate:** 94′ × 256′ → `TOWER_WIDTH` 78.03 (x), `TOWER_DEPTH` 28.65 (z), `HALF_W` 39.015,
-  `HALF_D` 14.325, `FRONT_FACE = +HALF_D` (boulevard side, +z), `PASSAGE_W` 2.44, `BANK_DEPTH` ≈ 13.1,
-  `FT = 0.3048`.
-- **24 levels** (`STACK`, index 0 = L01): L01 shops (h 4.4, only completed), L02–L06 shops (h 3.9),
-  L07 shops + sky garden (h 4.2), L08–L17 parking (h 2.7), L18–L23 residences (h 3.5), L24 roof (h 4.4).
-  `BUILDING_HEIGHT` ≈ 80.5.
-- **78 shops / showrooms on L01–L07** (L01 14 shops; others 10–11; units 464–4,772 sq ft).
-  68 residences on L18–L23. L08–L17 parking only.
-- **Bays:** `layoutBays(floor, units)` splits units into front (`side: +1`, boulevard) and rear
-  (`side: -1`) banks and lays them across the 256′ frontage at true scale. Front bays on L01–L07
-  are 7 per level at x = ±33.4, ±22.3, ±11.1, 0 (11.0 m wide each). Each level's bay group sits at
-  `[bay.x, 0, bay.z]`; outer face at `bay.z + bay.side * bay.depth / 2`.
-- **`unitWorldCenter(unitId, units)`** gives zoom targets; `stackItemFor(floorId)` gives level centre.
-- **Street cross-section** (`src/lib/street.ts`): tower face z=14.33 → forecourt → kerb z=24.0 →
-  near service road 24.2–31.4 → verge → near carriageway 33.4–41.0 → median 41.0–43.8 → far
-  carriageway 43.8–51.4 → verge → far service road 53.4–60.6 → far footpath 60.6–64.4.
-  Plot half-width ±47. Entrance cut: `ENTRANCE.halfWidth` 7.0, canopy z 15.4–22.4 at y 3.6.
-  Forecourt planters x = −33, 33, 40 (z 21.6); palms z 22.8 at x = −35, −24, −14, 16, 26, 36, 44;
-  courtyard trees (40, 17), (31, 19.4); canopy columns at x = ±5.4, z = 16.6 / 21.2.
-- **Ramp:** switchback in the 8 m west strip (between x = −39 and −47); lanes x = −45.3 / −41.2,
-  z −10.5 … 10.5, hairpin radius 2.05 (derived), lap ≈ 54.9 m, rise 2.83 m (to L08) / 2.7 m above,
-  grade ≈ 5.2 % / 4.9 %. Lands only on parking decks L08–L17 (`RAMP_DOOR` z 5.6–10.6 in west wall).
-- **Drivable ground** (`driveGround.ts`): union of ROAD (z 24.7–30.9), GATE (x ±6.05, z 22.38–25.3),
-  COURT (x −46.05…19.0, z 17.5–22.88), APRON (x −46…−40, z 12.8–22.88); the car is two circles
-  r 1.02 at ±1.12 along its axis; furniture (columns, bollards, palms, trees, planters, kerbs) is
-  solid. `DRIVE_START = { x: -78, z: 26.1, heading: π/2 }` (heading 0 = +z, π/2 = +x, π = −z).
+- **Tower plate:** 94′ (x, along the boulevard) × 256′ (z, into the plot). `FRONT_FACE` 14.33,
+  `REAR_FACE` ≈ −63.7, `FT = 0.3048`. Sheet frame in feet: `fx` 0–94, `fz` 0 (rear) – 256 (front);
+  convert with `wx/wz/sheetX/sheetZ`.
+- **24 levels** (`STACK`, index 0 = L01): L01 is the lower ground (LG, floor y −2.4), **L02 is the ground
+  floor** (G, `STREET_INDEX` 1, floor y 1.7), L03–L07 shops, L08 open hall, **L09–L13 parking**, L14–L17 open
+  halls, L18–L23 residences, L24 roof. Storey heights are assumed.
+- **78 shops** on L01–L07 and **68 residences** on L18–L23. Codes and areas are from the drawings.
+- **Entrance** (`entrance.ts`): left ramp down to LG, right ramp up to G, both 1:5. Cars go in right and
+  out left (`ENTRY_FLOW`, the owner's description; sheet 02's passage arrows run the other way).
+- **One parts list:** `levelParts(index)` feeds rendering, X-ray and collision. Change it there only.
+- **Two-storey sample shops:** `SHOP_PAIRS` 57+88 and 36+67, with own stair and lift; labelled sample.
+- **Driving and walking:** `playSim.ts` (three-free) with `ground.ts` and `lifts.ts`; `Player.tsx`
+  owns the camera. See `docs/RAMP-AND-MASSING.md`.
+- **X-ray** opens one floor (`OpenFloor` in `Xray.tsx`); it must not move the camera.
+- **Clicks:** a click on the building calls `viewFloor` (opens the floor, `xray: 'floor'`, rails away through
+  `panelsOpen`); a second click, a unit, or Details brings the cards back. `pureView` hides everything else.
+- **Leaving the car:** use `leaveDrive`, not `stopDrive`. Inside the tower it puts the driver on foot beside the car.
+- **Parking decks:** bays are 10.5 ft and about 60% empty by choice; the sheets draw a fuller centre row.
+- **Signs inside** (`wayfinding.ts`, `Wayfinding.tsx`): hanging boards, floor arrows, door plates and the tags on an opened
+  floor all come from one list per level. Suggested layout after the launch film; no signage drawing was supplied. Arrows keep left.
+- **Continue drive:** `continueDrive` puts the visitor back in the car where it was left (`play.carAt()`, `pausedDrive`).
+- **Cars** (`cars.tsx`, `carModels.ts`): five simplified third-party models, full detail only near the visitor. Licences are as
+  labelled by the uploaders and unverified. The owner approved branded cars in public (2026-12-24). Credits: `public/assets/cars/CREDITS.md`.
+- **Headlights:** two spot lights on the visitor's car follow `onNight`; L or the HUD button overrides. Keep them mounted
+  at intensity 0 when off, or every material recompiles.
+- **Time from a room:** `TimeStrip` in `DriveHud`; `goToWindow()` picks a spot with a clear view. The toolbar's Walk button is hidden
+  while driving or walking because it restarts outside.
+- **Unit status colours and wording** come only from `unitTone()` in `availability.ts`, which masks hidden units.
+- **CCTV & network** (`cctv.ts`, `network.ts`, `Network.tsx`) is a suggested layout modelled on the owner's office
+  network viewer; no security drawing was supplied, so keep that label. Devices run to a cabinet on their own floor and
+  fibre goes down to an assumed control room on L01. `public/assets/cctv/office-sample.html` is the owner's viewer
+  for a different building, opened as a labelled sample.
+- **Camera positions** are baked in `src/data/cameraLayout.ts` by `bestPositions`; if walls or columns change, bake them again.
+  A visitor's changes live in `useCctv.edits` (localStorage `serene-heights-cameras-v1`); cables, network and views all follow
+  `camerasOf(edits)`. Shop and home interiors are never filmed. Datasheet figures are typical values, not a brand's.
+- **Furniture** (`rooms.glb`, Poly Haven, CC0) is drawn only near a walker, on an opened floor, or on the floor a camera looks at.
+- **People** (`crowd.ts`): run only while driving or walking, on straight runs tested clear of walls (`lanesOn`). They give way, and vanish
+  rather than be hit by a car. The guard and booth (`BOOTH` in `ground.ts`, solid) follow the `barriers` setting and are suggestions.
+- **TV:** one shared `<video>`, parked in the page when not full screen, because a video taken off the page stops. The 34 s cut leaves out
+  shots whose captions clash with the drawings (21 storeys, corporate floors). Keep those out of any new cut.
+- **Guided tour** (`TOUR` in `tour.ts`) uses the same store actions as the buttons and runs in the clean view; any drive or walk key pauses it.
+- **Windows:** the stone-and-slot facade follows the developer's side render; exact openings per home are assumed. "Full view"
+  hides the outer walls and says so. L14–L17 are furnished as sample offices; their use is unconfirmed.
+- **Sound** is generated in the browser, no files, and starts only after the first click or key.
+- **Labels over the canvas** must have `pointer-events: none`, or a click on one picks the wrong floor.
+- **Sun:** `sunAt()` uses the same −142.4° rotation as the map. The front faces north-west, so in winter it is in
+  shade most of the day; that is correct, not a bug.
+- **Hand-built street** runs x −205 (`ROAD_WEST`) to 410 (`ROAD_EAST`), with the Liberty bend west of it to −340; side-road openings are `JUNCTIONS`.
+- **Street cross-section and plot** live in `src/lib/street.ts`; read them there.
 - **Camera goals** (store `cameraGoal`, `cameraFocus`, `cameraNonce`; rig in `Scene.tsx`):
   `overview` (OVERVIEW_TARGET/OFFSET), `front` (`FRONT_TARGET` = (0, 33, 0), `FRONT_OFFSET` = (5, 15, 208)),
   `floor` (`FLOOR_OFFSET` = (4.6, 6.6, 38); narrow variant for portrait), `unit` / `spot`
   (preserve current camera→target direction and zoom to `cameraFocus` at `distance`), `drive`
   (camera owned by `VehicleDrive`). Canvas fov 38, ACES tone mapping, exposure 1.08.
   Changing goal always bumps `cameraNonce`. Toggling X-ray must never move the camera.
-- **X-ray:** `XrayLevel` (slab outline, bays, parking columns, roof parapet/helipad ring; gold
-  available, pale steel reserved, dim sold, neutral grey hidden) + clickable Html floor tags
-  (`.xray-tag`). Orbit X-ray = blueprint backdrop (`gridHelper`, street hidden); drive X-ray keeps
-  street. `FloorGeometry` is skipped when `xray !== 'off'`.
-
-### Rendering conventions in `Tower.tsx`
-
-- `FadeContext { fade, shell }`: ghosting is done by **opaque tinting** (`ghostTint(color, fade)`), not
-  alpha stacking. Materials must be created through `Std` (meshStandardMaterial) or `Basic`
-  (meshBasicMaterial) so they obey fade/shell. `shell` marks envelope geometry that X-ray can fade.
-- Glass planes sit 40–100 mm proud of the wall (never coplanar). Glow comes from low-intensity
-  `emissiveMap` textures, not big flat emissive faces (avoids "light bulb" aliasing when orbiting).
-- `ShopPlate` currently: L01 front = glazed base (`retailGlazing` texture, sign band); L02–L07 front =
-  pale stone volume + `GlazingSlots` + 4 bronze `Fin`s; rear bays = stone box + party mullion;
-  each level gets a boulevard canopy band + warm strip; L03 planted ledge; L07 sky-garden terrace
-  (planters, trees, glass balustrade); `SlabBand` on every level.
-- Picking: per-bay invisible pick boxes (`showUnitPicks`) call `zoomToUnit`; `FloorRimPick` (slab rim)
-  opens the level (`selectFloor` / `zoomToSpot` in X-ray); hover sets `hoveredFloorId`. Selected bay
-  shows gold `Edges`; active/hovered level gets edge highlight; `reveal` adds a status-tinted glow
-  plane and (residences) Html pins.
-- `ParkingDeck`: open-sided decks, columns, louvre east end, ramp-door opening west end, service
-  wall rear, core at west, 12 parked `Car`s in two rear rows, bronze fascia + warm strip.
-- Drive: `VehicleDrive` owns camera; `E`/`Q` climb/descend the ramp; `zonePrompt` gives per-zone copy;
-  tower/bays remain clickable in drive; right rail shows `FloorPicker` (shops L01–L07, residences
-  L18–L23 with availability counts) until something is selected; `stopDrive` keeps the inspection
-  goal/focus so the orbit camera glides to the selected floor/unit/spot.
 
 ## 6. What has been done (commit history, oldest → newest)
 
@@ -174,49 +193,19 @@ warnings, `npm run build` ✓, throwaway Vite-SSR harnesses (`store`, `panels`, 
 
 ## 7. Pending / next work
 
-### A. Premium retail showcase (current ask — NOT implemented; only notes + WIP data file)
+### Known gaps (audit, 2026-12-24)
 
-User wants the L01–L07 shop floors to look like the developer's hero renders and the
-"LEVELS 01–07 · 78 SHOPS" reference image:
+- Every unit's status, hidden ones included, and the team PIN ship in the public JavaScript. The mask is visual only;
+  real data needs a server before launch.
+- No automated tests or lint step in the deploy workflow.
+- `og:image` is a relative URL, so link previews may show no picture.
 
-- double-height glazed shop cases (split over two storeys) with **slim black/bronze mullions**,
-  glass corner wrap, premium reflective glass;
-- **real 3D dummy-shop interiors** behind the glass, visible when zoomed (not baked flat facade
-  textures): warm ceiling light strips, track spotlights, mannequins, clothing racks, display
-  tables/plinths, café counters, shelving, potted plants, interior signage;
-- **brand signage** on shopfront fascias (film names used as demo labels: CROSS STITCH, COFFEE
-  ABODE, SAPPHIRE, HOT, MOON; more demo names in `retail.ts` — clearly marked illustrative, not a
-  tenancy schedule);
-- **cars parked at the shopfronts** (forecourt, under the retail canopy) and retail parking — the
-  reference shows dark sedans/SUVs lined up along the glass and a parking aisle with bay markings;
-- **perspective matching the image-2 renders** (`public/assets/home/hero-perspective.jpg` = boulevard
-  3/4 view, `hero-brand.jpg` = arrival/signage, `hero-close.jpg` = double-height glazed shopfront
-  detail with cars, `hero-prime.jpg` = corner perspective, `hero-front.jpg` = frontal). Consider a
-  street-level / 3/4 shopfront camera standpoint and framing the selected shop floors like these
-  renders.
+### A. Waiting on the developer / owner
 
-Reference images the user attached earlier (not stored in the repo): a 2-storey corner glass case
-with mannequins/racks/tables/plants, warm ceiling coves, "CROSS STITCH" signage, parked cars in
-front; and the MediaGallery screenshot of the four hero renders.
-
-Suggested approach (not yet started):
-- New `src/three/Retail.tsx` (or extend `ShopPlate` in `Tower.tsx`) + branded fascia textures via
-  `facade.ts` (canvas-generated, cached, no binary assets) + per-shop-kind prop sets in a
-  three-free helper.
-- Keep `Std`/`Basic` materials so `FadeContext` ghosting and X-ray hiding keep working; keep glass
-  proud of walls; watch mesh count (49 front bays × props) — memoise/instance where sensible.
-- Reuse/extend a nicer parked-car model (`Vehicle.tsx` `CarBody` is not exported; `Tower.tsx` `Car`
-  is the simple deck car).
-- Update `docs/RAMP-AND-MASSING.md` elevation table (currently: L01 glazed base, L02–L07 pale stone
-  slots) and `README.md`.
-
-**WIP file (untracked, not imported anywhere yet):** `src/lib/retail.ts` — `SHOP_BRANDS`,
-`SHOWROOM_BRAND`, `shopForBay({ floorIndex, level, side, unitId, rank })`, `SHOWROOM_UNITS`,
-`FORECOURT_CARS` (9 display-car specs at x −35.2…28.2, z 16.15, rotation ±π/2; rotate parallel to
-frontage), `DISPLAY_CAR_SIZE`. Note: if cars are placed at z 16.15, check clearance against the
-drivable forecourt (player car body can reach z ≈ 16.48 at the COURT south limit of 17.5); either
-pull them to z ≈ 15.4–15.6 or add them as solid boxes in `driveGround.ts` and re-run the drive
-harness. Avoid the entrance axis (|x| < 9), canopy columns, bollards, palms, planters and trees.
+Which shops are sold as two-storey pairs; use of L08 and L14–L17; one-way direction (sheet 02's arrows
+disagree with the owner); G's height above the road; the rear opening on sheet 02; the name and shape
+of the corner mall ("Tower Mall" is the owner's wording; not found on OSM or the web); reference video. `src/lib/retail.ts` is untracked, unused and
+was written before the rebuild.
 
 ### B. Older pending asks (user mentioned earlier, not started)
 
@@ -231,10 +220,10 @@ harness. Avoid the entrance axis (|x| < 9), canopy columns, bollards, palms, pla
 
 ## 8. Environment constraints & gotchas
 
-- **No WebGL in the sandbox:** in-app browser reports `webgl: false` (`.gpu-fallback`),
-  Playwright Chromium / headless Chrome fail. New 3D visuals cannot be screenshot locally; the user
-  confirms visuals in a real browser. Playwright smoke can't run here — keep it passing by not
-  breaking existing selectors/texts.
+- **Visual checks:** installed Google Chrome runs the 3D headless over the DevTools protocol. The
+  Playwright smoke test is not runnable here; keep it passing by not breaking selectors/texts.
+- **Dev-only console noise:** drei `Html` logs "synchronously unmount a root" under StrictMode; it
+  is absent from production builds.
 - **Preview:** a `vite preview` server may be running on `http://localhost:4173` serving `dist/`
   (rebuild with `npm run build` after changes); no dev server on 5173 unless started.
 - **Push:** GitHub was unreachable earlier (DNS) and `gh` token invalid; it worked again on
@@ -248,5 +237,5 @@ harness. Avoid the entrance axis (|x| < 9), canopy columns, bollards, palms, pla
 - **Zustand persist** v6 key `serene-heights-demo-v1` — schema changes may need a version bump.
 - **GitHub Pages** uses relative base (`./`) via `asset()`; never hard-code `/assets/...`.
 - **Team PIN** `2468` (demo). **Demo data** clearly labelled; prices indicative.
-- **Windows/values to remember:** `FRONT_FACE = HALF_D`; `bayFace(bay) = bay.z + bay.side * bay.depth/2`;
+- **Windows/values to remember:** `FRONT_FACE` 14.33;
   `STACK` index 0 = L01; floor ids lowercase `l01`…`l24`; unit ids `l{level}-{code}`.

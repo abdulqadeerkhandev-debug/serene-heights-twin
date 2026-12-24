@@ -266,7 +266,7 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
       '- Tower footprint on the drawings: 94′ × 256′ hall, 8′ central passage, two 43′ banks.',
     ]),
     section('Sanctioned level status', 'public', [
-      '- Level 01 is the only level marked handed over (confirmed by the client). All other levels are under construction / provisional.',
+      '- Level 01 (LG) has its grey (concrete) structure complete, confirmed by the owner; the ground-floor slab (Level 02) is next. No level has been handed over. All other levels are under construction / provisional.',
       ...statusLines,
     ]),
     section('Public availability', 'public', [
@@ -284,7 +284,7 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
       describeZone('residence', input.units, true),
     ]),
     section('Which floors exist? What about LG?', 'public', [
-      '- The sanctioned 24-sheet drawing set models Level 01 to Level 24: L01–L07 shops, L08–L17 parking decks, L18–L23 residences, L24 roof.',
+      '- The sanctioned 24-sheet drawing set models Level 01 to Level 24: L01–L07 shops, L08 open hall, L09–L13 parking decks, L14–L17 open halls, L18–L23 residences, L24 roof.',
       '- LG (Lower Ground) is **not** on the sanctioned drawings and is not modelled in the 3D tower. It appears only in the June 2026 marketing catalogue, which describes a 21-storey programme with LG+6 commercial floors.',
       '- Until the developer issues an LG floor plan, the gallery treats LG as unverified catalogue-only and does not draw it.',
     ]),
@@ -310,8 +310,8 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
     ]),
     section('Sales pipeline summary', 'team', pipelineSummary),
     section('Parking and vehicle access', 'public', [
-      '- Ten parking decks, L08–L17, on the same 94′ × 256′ hall (19,780 sq ft each), with three lifts, a full ramp loop and driveways down to 18′ width.',
-      '- The catalogue describes five dedicated parking floors instead. The drawings (ten decks) are what this twin models; the difference is part of the open reconciliation list.',
+      '- Five parking decks, L09–L13, on the same 94′ × 256′ hall (19,780 sq ft each), with three lifts, a two-lane ramp from the street and driveways down to 18′ width.',
+      '- The drawings mark bays on L09–L13 only. L08 (HALL-801) and L14–L17 are drawn as open halls with no bays; their use is still to be confirmed. The catalogue also lists five parking floors, but numbers them 6F–10F.',
       '- Parking bays are allocated with the units they serve — they are not sold as separate inventory. Confirm allocation with the sales desk.',
     ]),
     section('Services, amenities and facilities', 'public', [
@@ -321,7 +321,7 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
     section('Delivery timeline and milestones', 'public', [
       `- Delivery: ${PROJECT.deliveryTimeline}.`,
       '- The two figures are not reconciled: the printed June 2026 catalogue says 48 months, the website and some partner listings say 36 months. Ask for the written commitment in the sale agreement before quoting a date to a buyer.',
-      '- Level 01 is the only level confirmed handed over. Every other level is under construction or provisional.',
+      '- Level 01 (LG) grey structure is complete and the ground-floor slab is next. No level has been handed over; every other level is under construction or provisional.',
     ]),
     section('Payment plans (indicative)', 'public', [
       'Indicative material from the catalogue and the developer’s marketing. No payment plan has been confirmed for any drawn unit.',
@@ -335,7 +335,7 @@ export function buildKnowledgePack(input: KnowledgeInput): string {
       ...INVESTMENT_POINTS.map((point) => `- ${point.title}: ${point.text}`),
     ]),
     section('Construction progress updates', 'public', [
-      'Level 01 is the only level confirmed handed over. Other percentages are demo placeholders unless a live camera/site report has replaced them.',
+      'Only the Level 01 (LG) grey structure is confirmed complete; no level has been handed over. Other percentages are demo placeholders unless a live camera/site report has replaced them.',
       ...publicProgress,
     ]),
     section('All construction updates and floor progress', 'team', [
@@ -602,7 +602,7 @@ function availabilityAnswer(input: KnowledgeInput, zone: ZoneId): NexoraAnswer {
         ? 'Internal counts include every drawn unit whether or not it is published.'
         : 'Public counts include only units cleared for publication. Units marked “on request” are not counted as available.'
   const caveat =
-    '\n\nStatuses are demo data seeded for this preview — only Level 01 is confirmed handed over, so verify live stock with the sales desk before quoting.'
+    '\n\nStatuses are demo data seeded for this preview — so verify live stock with the sales desk before quoting.'
   const noun = zone === 'shop' ? 'shop' : zone === 'residence' ? 'residence' : zone
   const availableFloors = FLOORS.filter((floor) => floor.zone === zone && floorAvailability(floor, input.units, teamMode).available > 0).length
   return {
@@ -680,7 +680,7 @@ function localLgAnswer(question: string): NexoraAnswer | null {
   return {
     answer:
       'LG (Lower Ground) is not drawn in this twin, so I will not quote shops, areas or prices for it.\n' +
-      `- The sanctioned set is 24 levels: ${shops.join(', ')} shops, L08–L17 parking decks, L18–L23 residences, L24 roof. No LG floor plan has been issued.\n` +
+      `- The sanctioned set is 24 levels: ${shops.join(', ')} shops, L08 open hall, L09–L13 parking decks, L14–L17 open halls, L18–L23 residences, L24 roof. No LG floor plan has been issued.\n` +
       '- LG appears only in the June 2026 marketing catalogue, which describes a different, 21-storey programme: LG + G + 1F–5F commercial, 6F–10F parking, 11F–15F corporate offices, 16F–17F hotel apartments, 18F–19F penthouses, roof garden with helipad.\n' +
       '- The catalogue’s numbering does not line up with the drawings (portals say 24, artwork 23), so until the developer issues an LG plan and a written reconciliation, LG stays catalogue-only and unverified. It is excluded from every count, board and answer on this site.',
     citations: [
@@ -735,7 +735,7 @@ function localLevelAnswer(input: KnowledgeInput, question: string): NexoraAnswer
     return {
       answer:
         `L${String(levelNumber).padStart(2, '0')} is not a level in the sanctioned drawing set, so there is no stock, area or price to quote for it.\n` +
-        '- The set runs L01 to L24: L01–L07 shops, L08–L17 parking decks, L18–L23 residences, L24 roof.\n' +
+        '- The set runs L01 to L24: L01–L07 shops, L08 open hall, L09–L13 parking decks, L14–L17 open halls, L18–L23 residences, L24 roof.\n' +
         '- If you are thinking of a level outside that range, it belongs to a different programme (the June 2026 catalogue, or the developer’s artwork) and is not modelled here.',
       citations: [{ title: 'Which floors exist? What about LG?', access: 'public', score: 8 }],
       source: 'local',
@@ -757,6 +757,18 @@ function localLevelAnswer(input: KnowledgeInput, question: string): NexoraAnswer
   const teamMode = (input.role ?? 'public') !== 'public'
   const availability = floorAvailability(floor, input.units, teamMode)
   const noun = floor.zone === 'shop' ? 'shops' : 'residences'
+
+  if (floor.zone === 'hall') {
+    return {
+      answer:
+        `${floor.code} (${floor.name}) is drawn as an open hall: no units and no parking bays are marked on its sheet.\n` +
+        `- ${floor.description}\n` +
+        'Its use is still to be confirmed by the developer, so there is no stock, area split or price to quote for it.',
+      citations: [{ title: 'Sanctioned level status', access: 'public', score: 7 }],
+      source: 'local',
+      notice: 'Open halls have no published inventory.',
+    }
+  }
 
   if (floor.zone === 'parking' || availability.total === 0) {
     return {
@@ -810,8 +822,8 @@ function localLevelAnswer(input: KnowledgeInput, question: string): NexoraAnswer
   }
   lines.push(
     floor.id === 'l01'
-      ? '- Level 01 is the only level confirmed handed over.'
-      : '- Level 01 is the only level confirmed handed over; this level is provisional.',
+      ? '- Level 01 (LG) grey structure is complete. It has not been handed over.'
+      : '- Only the Level 01 (LG) grey structure is confirmed complete; this level is provisional.',
   )
 
   return {

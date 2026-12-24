@@ -157,7 +157,7 @@ export function AdminModal() {
     { id: 'inventory', label: 'Inventory workspace', blurb: 'Unit table, status edits and publish approvals.', icon: Building2 },
     { id: 'leads', label: 'Enquiry button', blurb: '“Enquire” call to action for visitors.', icon: Bell },
     { id: 'xray', label: 'X-ray & stock board', blurb: 'See through the tower; “which floor has how many left”.', icon: Layers },
-    { id: 'drive', label: 'Drive mode', blurb: 'Keyboard car walkthrough: the boulevard, service road, entrance and switchback ramp up the parking decks.', icon: Car },
+    { id: 'drive', label: 'Drive mode', blurb: 'Drive in from the boulevard and up the ramp to the parking decks, then get out, walk and ride the lifts.', icon: Car },
     { id: 'media', label: 'Project media', blurb: 'Client video and images on the project pages.', icon: Film },
     { id: 'tvc', label: 'TVC tour', blurb: 'The developer’s launch film, shot by shot, on the stage.', icon: Clapperboard },
   ]
